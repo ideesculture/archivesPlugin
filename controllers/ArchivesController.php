@@ -29,6 +29,7 @@
         protected $opa_listIdsFromIdno; // list of lists
         protected $opa_locale; // locale id
 		private $opo_list;
+		private $opb_denied = true; // true when the current user may not use the plugin
  		# -------------------------------------------------------
  		# Constructor
  		# -------------------------------------------------------
@@ -36,88 +37,157 @@
  		public function __construct(&$po_request, &$po_response, $pa_view_paths=null) {
             parent::__construct($po_request, $po_response, $pa_view_paths);
 
- 			// NO RIGHTS CHECKED FOR NOW
- 			/*if (!$this->request->user->canDoAction('can_use_simplelisteditor_plugin')) {
- 				$this->response->setRedirect($this->request->config->get('error_display_url').'/n/3000?r='.urlencode($this->request->getFullUrlPath()));
- 				return;
- 			}*/
-
  			$this->opo_config = Configuration::load(__CA_APP_DIR__.'/plugins/archives/conf/archives.conf');
- 			
+
+ 			// Every action of this controller requires a logged in user holding the plugin action.
+ 			// The constructor cannot stop the dispatch by itself: each action checks $this->opb_denied first.
+ 			$this->opb_denied = (
+ 				!$this->opo_config->get('enabled')
+ 				|| !$this->request->isLoggedIn()
+ 				|| !$this->request->user->canDoAction('can_use_archives_plugin')
+ 			);
+ 			if ($this->opb_denied) {
+ 				$this->response->setRedirect($this->request->config->get('error_display_url').'/n/2320?r='.urlencode($this->request->getFullUrlPath()));
+ 				return;
+ 			}
+
 			$this->opo_list = new ca_lists("object_types");
         }
+
+ 		# -------------------------------------------------------
+ 		# Access helpers
+ 		# -------------------------------------------------------
+ 		/**
+ 		 * Loads an object record and returns it only if the current user may read it.
+ 		 */
+ 		private function getReadableItem($id) {
+ 			$id = (int)$id;
+ 			if (!$id) { return null; }
+ 			$item = new ca_objects($id);
+ 			if (!$item->getPrimaryKey() || $item->get('deleted')) { return null; }
+ 			if (method_exists($item, 'isReadable') && !$item->isReadable($this->request)) { return null; }
+ 			return $item;
+ 		}
+
+ 		/**
+ 		 * Answers an unknown or unreadable record with a plain 404, then stops.
+ 		 */
+ 		private function notFound() {
+ 			header('HTTP/1.1 404 Not Found');
+ 			header('Content-Type: text/plain; charset=utf-8');
+ 			print "Not found";
+ 			exit();
+ 		}
+
+ 		/**
+ 		 * Root type ids from the "root_type" setting. Each value is either a type code
+ 		 * (idno of an item of the object_types list) or, for older configurations, a numeric item id.
+ 		 */
+ 		private function getRootTypeIds() {
+ 			$types = $this->opo_config->get("root_type");
+ 			if (!is_array($types)) { $types = array($types); }
+ 			$ids = array();
+ 			foreach ($types as $type) {
+ 				$type = trim((string)$type);
+ 				if ($type === '') { continue; }
+ 				if (ctype_digit($type)) {
+ 					$ids[] = (int)$type;
+ 				} elseif ($type_id = (int)$this->opo_list->getItemIDFromList("object_types", $type)) {
+ 					$ids[] = $type_id;
+ 				}
+ 			}
+ 			return array_values(array_unique($ids));
+ 		}
+
+ 		/**
+ 		 * Private working folder for generated files, outside of the web root.
+ 		 */
+ 		private function getWorkDir() {
+ 			$dir = rtrim(sys_get_temp_dir(), '/').'/archives_plugin_'.substr(md5(__CA_BASE_DIR__), 0, 12);
+ 			if (!is_dir($dir)) { @mkdir($dir, 0700, true); }
+ 			if (!is_dir($dir) || is_link($dir) || !is_writable($dir)) { return null; }
+ 			return $dir;
+ 		}
+
+ 		/**
+ 		 * Removes the files older versions of the plugin generated inside the web-served temp folder
+ 		 * of the plugin. Attachment folders (temp/<id>/) are left untouched.
+ 		 */
+ 		private function purgeLegacyFiles() {
+ 			$legacy_dir = realpath(__DIR__."/../temp");
+ 			if (!$legacy_dir || !is_dir($legacy_dir)) { return; }
+ 			foreach (scandir($legacy_dir) as $file) {
+ 				if (preg_match('/^(\d+\.pdf(\.tmp)?|archives_export_pdf_\d+\.(html|pdf))$/', $file) && is_file($legacy_dir."/".$file)) {
+ 					@unlink($legacy_dir."/".$file);
+ 				}
+ 			}
+ 		}
 
  		# -------------------------------------------------------
  		# Functions to render views
  		# -------------------------------------------------------
  		public function Index($type="") {
- 			$id= $this->request->getParameter("id", pInteger);
-			$type_id=$this->opo_config->get("root_type");
-			$query = "SELECT ca_object_labels.object_id, idno, name FROM ca_objects left join ca_object_labels ON ca_objects.object_id = ca_object_labels.object_id AND is_preferred=1 AND deleted=0";
-			if(!$id) {
-				if(!is_array($type_id)) {
-					$query .= " WHERE ca_objects.type_id =".$type_id." AND parent_id IS null AND deleted=0";
-				} else {
-					$query .= " WHERE ca_objects.type_id in (".implode(",",$type_id).") AND parent_id IS null AND deleted=0";
-				}
-				$this->view->setVar("object_id", false);
-			} else {
-				$item = new ca_objects($id);
+ 			if ($this->opb_denied) { return; }
+ 			$id = $this->request->getParameter("id", pInteger);
+ 			if ($id) {
+				$item = $this->getReadableItem($id);
+				if (!$item) { $this->notFound(); }
 				$this->view->setVar("item", $item);
-				$this->view->setVar("object_id", $id);
-				$query .= " WHERE parent_id =".$id." and deleted=0";
+				$this->view->setVar("object_id", (int)$id);
+			} else {
+				$this->view->setVar("object_id", false);
 			}
-			$query .= " ORDER BY idno ASC";
-			$o_data = new Db();
-			$this->view->setVar("qr_result", $o_data->query($query));
  			$this->view->setVar("template", $this->opo_config->get("template"));
             $this->render('index_html.php');
  		}
 
  		public function Fetch($type="") {
+ 			if ($this->opb_denied) { return; }
 
-			$id = $this->request->getParameter("id", pInteger);
-			$level = $this->request->getParameter("level", pInteger);
+			$id = (int)$this->request->getParameter("id", pInteger);
+			$level = (int)$this->request->getParameter("level", pInteger);
 
-			$locale = $this->opo_config->get("locale");
 			$query = "SELECT ca_object_labels.object_id, idno, name FROM ca_objects left join ca_object_labels ON ca_objects.object_id = ca_object_labels.object_id AND is_preferred=1 AND deleted=0";
-			$type_id=$this->opo_config->get("root_type");
-
+			$params = array();
 
 			if(!$id) {
-				if(!is_array($type_id)) {
-					$query .= " WHERE ca_objects.type_id =".$type_id." AND parent_id IS null AND ca_objects.deleted=0";
-				} else {
-					$query .= " WHERE ca_objects.type_id in (".implode(",",$type_id).") AND parent_id IS null AND ca_objects.deleted=0";
-					//var_dump($query);
-					//die();
-				}
+				$type_ids = $this->getRootTypeIds();
+				if (!sizeof($type_ids)) { $type_ids = array(0); }
+				$query .= " WHERE ca_objects.type_id in (".implode(",", array_fill(0, sizeof($type_ids), "?")).") AND parent_id IS null AND ca_objects.deleted=0";
+				$params = $type_ids;
 			} else {
-				$query .= " WHERE ca_objects.parent_id =".$id." and deleted=0";
+				if (!$this->getReadableItem($id)) { $this->notFound(); }
+				$query .= " WHERE ca_objects.parent_id = ? and deleted=0";
+				$params[] = $id;
 			}
 
 			$locale = $this->opo_config->get("locale");
-			if(isset($locale)) {
-				$query .= " and ca_object_labels.locale_id = ".$locale;
+			if(isset($locale) && (int)$locale) {
+				$query .= " and ca_object_labels.locale_id = ?";
+				$params[] = (int)$locale;
 			}
+			// The sort clause comes from the configuration file: only plain column lists are accepted
 			$order = $this->opo_config->get("order");
-			if(isset($order)) {
+			if(isset($order) && preg_match('/^[A-Za-z0-9_., ]+$/', (string)$order)) {
 				$query .= " ORDER BY ".$order;
 			}
 
 			$o_data = new Db();
-			$qr_result=$o_data->query($query);
+			$qr_result=$o_data->query($query, $params);
 			$result_rows = [];
 
 			while($qr_result->nextRow()) {
-				$query2 = "SELECT count(object_id) as numchildren FROM ca_objects WHERE parent_id = ".$qr_result->get('object_id')." AND deleted=0";
-				$qr2_result = $o_data->query($query2);
+				// Records the user may not read are left out of the tree
+				$child = $this->getReadableItem($qr_result->get('object_id'));
+				if (!$child) { continue; }
+				$qr2_result = $o_data->query("SELECT count(object_id) as numchildren FROM ca_objects WHERE parent_id = ? AND deleted=0", array((int)$qr_result->get('object_id')));
 				$qr2_result->nextRow();
 				$numchildren=$qr2_result->getRow()["numchildren"];
 				$result_rows[] = [
 					"object_id"=>$qr_result->get('object_id'),
 					"idno"=>$qr_result->get('idno'),
-					"numchildren"=>$numchildren
+					"numchildren"=>$numchildren,
+					"item"=>$child
 				];
 			}
 			$this->view->setVar("result_rows", $result_rows);
@@ -132,10 +202,11 @@
 		}
 
  		public function Export() {
-	 		//error_reporting(E_ALL);
-			$id= $this->request->getParameter("id", pInteger);
+ 			if ($this->opb_denied) { return; }
+			$id = (int)$this->request->getParameter("id", pInteger);
+			$item = $this->getReadableItem($id);
+			if (!$item) { $this->notFound(); }
 			$this->view->setVar("object_id", $id);
-			$item = new ca_objects($id);
 			$this->view->setVar("item", $item);
 			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate($this->opo_config->get("printTemplate")));
 			$result = $this->render('export_html.php');
@@ -144,19 +215,25 @@
 		}
 
         public function Pdf() {
-            //error_reporting(E_ALL);
-            $id= $this->request->getParameter("id", pInteger);
+            if ($this->opb_denied) { return; }
+            $id = (int)$this->request->getParameter("id", pInteger);
+            $item = $this->getReadableItem($id);
+            if (!$item) { $this->notFound(); }
             $this->view->setVar("object_id", $id);
-
-            $item = new ca_objects($id);
             $this->view->setVar("item", $item);
             $this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate($this->opo_config->get("printTemplate")));
             $result = $this->render('pdf_html.php');
 
-            $temp_dir = realpath(__DIR__."/../temp");
-            $html_file = $temp_dir."/archives_export_pdf_".$id.".html";
-            $export_pdf = $temp_dir."/archives_export_pdf_".$id.".pdf";
-            $final_pdf = $temp_dir."/".$id.".pdf";
+            // Generated files are written outside of the web root and served by Download(), never by a direct URL.
+            $this->purgeLegacyFiles();
+            $work_dir = $this->getWorkDir();
+            if (!$work_dir) {
+                print json_encode(["message" => "Erreur : le dossier de travail du PDF n'est pas accessible en écriture.", "URL" => null]);
+                die();
+            }
+            $html_file = $work_dir."/archives_export_pdf_".$id.".html";
+            $export_pdf = $work_dir."/archives_export_pdf_".$id.".pdf";
+            $final_pdf = $work_dir."/".$id.".pdf";
             // wkhtmltopdf dessine les polices web (Google Fonts) en traces : le PDF n'a alors aucun texte
             // recherchable ni copiable. Pour le PDF seulement, on retire l'@import : la police de repli
             // (sans-serif, DejaVu sur Debian) est integree avec un vrai texte. L'impression HTML n'est pas touchee.
@@ -174,6 +251,7 @@
                 ." --load-error-handling ignore --load-media-error-handling ignore"
                 ." ".escapeshellarg($html_file)." ".escapeshellarg($export_pdf)." 2>&1";
             exec($command, $output, $ret);
+            @unlink($html_file);
 
             if (!file_exists($export_pdf) || !filesize($export_pdf)) {
                 print json_encode(["message" => "Erreur : le PDF n'a pas pu être généré (wkhtmltopdf).", "URL" => null]);
@@ -182,8 +260,9 @@
 
             // Pièces jointes eventuelles : temp/<id>/<n>_<nom>.pdf, placees avant l'export, dans l'ordre du dossier.
             $files = [];
-            $attach_dir = $temp_dir."/".$id;
-            if (is_dir($attach_dir)) {
+            $attach_dir = realpath(__DIR__."/../temp");
+            $attach_dir = $attach_dir ? $attach_dir."/".$id : null;
+            if ($attach_dir && is_dir($attach_dir)) {
                 foreach (scandir($attach_dir) as $file) {
                     if ((strpos($file, "_") > 0) && (substr($file, -4) == ".pdf")) {
                         $parts = explode("_", $file);
@@ -203,6 +282,7 @@
             } else {
                 copy($export_pdf, $tmp_pdf);
             }
+            @unlink($export_pdf);
             if (!file_exists($tmp_pdf) || !filesize($tmp_pdf)) {
                 print json_encode(["message" => "Erreur : l'assemblage du PDF a échoué (pdfunite).", "URL" => null]);
                 die();
@@ -212,11 +292,32 @@
 			print json_encode(
 				[
 					"message"=>"Le fichier PDF a été créé",
-					"URL"=>"/gestion/app/plugins/archives/temp/".$id.".pdf"
+					"URL"=>__CA_URL_ROOT__."/index.php/archives/archives/Download/id/".$id
 				]
 			);
 
 			die();
+        }
+
+        /**
+         * Sends a PDF generated by Pdf(). Same checks as every other action: logged in user,
+         * plugin action, and read access to the record.
+         */
+        public function Download() {
+            if ($this->opb_denied) { return; }
+            $id = (int)$this->request->getParameter("id", pInteger);
+            $item = $this->getReadableItem($id);
+            $work_dir = $this->getWorkDir();
+            $file = $work_dir ? $work_dir."/".$id.".pdf" : null;
+            if (!$item || !$file || !is_file($file)) { $this->notFound(); }
+
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: inline; filename="archives_'.$id.'.pdf"');
+            header('Content-Length: '.filesize($file));
+            header('Cache-Control: private, no-store');
+            header('X-Content-Type-Options: nosniff');
+            readfile($file);
+            exit();
         }
 
         private function ConvertValuesToIdsInsideTemplate($template) {

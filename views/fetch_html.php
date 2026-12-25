@@ -25,7 +25,7 @@
 	$i=0;
 	foreach($result_rows as $row) {
 		$object_id = $row['object_id'];
-		$t_item2 = new ca_objects($object_id);
+		$t_item2 = isset($row['item']) ? $row['item'] : new ca_objects($object_id);
 
 		$row_template = getTemplateForItem($t_item2, $template);
 		if($row["numchildren"]>0) {
@@ -42,7 +42,7 @@
         $row_template = str_replace("^level",$level,$row_template);
 
         if($printLevel >= $level) {
-            $printButton = "<a href='/gestion/index.php/archives/archives/Export/id/".$object_id."' id='printButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
+            $printButton = "<a href='".__CA_URL_ROOT__."/index.php/archives/archives/Export/id/".$object_id."' id='printButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
         } else {
             $printButton = "";
         }
@@ -56,7 +56,7 @@
         $row_template = str_replace("^pdfButton",$pdfButton,$row_template);
 
         if($exportLevel >= $level) {
-            $exportButton = "<a href='/gestion/index.php/archives/archives/Export/id/".$object_id."' id='exportButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
+            $exportButton = "<a href='".__CA_URL_ROOT__."/index.php/archives/archives/Export/id/".$object_id."' id='exportButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
         } else {
             $exportButton = "";
         }

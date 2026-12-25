@@ -22,11 +22,27 @@ them as vector paths, which leaves the PDF without any searchable or copyable te
 uses the system sans-serif font instead (DejaVu Sans on Debian). The HTML print view is
 unchanged.
 
-Remember to allow the apache sys user to be able to write inside archives/temp :
+## Access rights
 
-```bash
-chown www-data:www-data archives/temp
-```
+Every action of the plugin (tree, print view, PDF generation and PDF download) requires a logged in
+user whose role holds the action **can_use_archives_plugin** ("Can use archives functions").
+Give this action to the relevant roles **before** updating the plugin, otherwise the menu entry
+disappears and the pages answer with an access denied error.
 
-The generated PDF is served directly from `archives/temp/<id>.pdf` : if the web server
-blocks direct access to `app/`, allow `app/plugins/archives/temp/[0-9]+.pdf`.
+Records the user is not allowed to read are left out of the tree and cannot be printed or exported.
+
+## Generated PDF
+
+The PDF is written in a private folder of the system temporary directory, outside of the web root,
+and sent by the `Download` action after the same checks as above. Nothing is served from
+`archives/temp/` anymore:
+
+- the `.htaccess` file of this folder denies any direct access (Apache, when `AllowOverride` allows it) ;
+- PDF and HTML files left there by former versions (`<id>.pdf`, `archives_export_pdf_<id>.*`) are deleted
+  the next time a PDF is generated ;
+- attachments to prepend to an export are still read from `archives/temp/<id>/<n>_<name>.pdf`.
+
+## Configuration
+
+`root_type` takes a type code (idno of the type in the `object_types` list, ex. `fonds`) or a list of
+codes. A numeric item id is still accepted for existing configurations.

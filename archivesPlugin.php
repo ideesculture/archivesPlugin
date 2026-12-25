@@ -57,20 +57,32 @@
          */
         public function hookRenderMenuBar($pa_menu_bar) {
             if ($o_req = $this->getRequest()) {
-                //if (!$o_req->user->canDoAction('can_use_media_import_plugin')) { return true; }
+                // The menu entry is only shown to users allowed to use the plugin
+                if (!$o_req->isLoggedIn() || !$o_req->user->canDoAction('can_use_archives_plugin')) { return $pa_menu_bar; }
                 $pa_menu_bar["find"]["navigation"]['archives_menu'] = array(
                     'displayName' => _t('Archives'),
                     "default" => array(
                         'module' => 'archives',
                         'controller' => 'archives',
                         'action' => 'Index'
-                    )
+                    ),
+                    'requires' => array('action:can_use_archives_plugin' => 'AND')
                 );
-                //var_dump($pa_menu_bar["find"]["navigation"]);die();
-
             }
 
             return $pa_menu_bar;
         }
+		# -------------------------------------------------------
+		/**
+		 * Declare the plugin user actions to the role editor
+		 */
+		public function hookGetRoleActionList($pa_role_list) {
+			$pa_role_list['plugin_archives'] = array(
+				'label' => _t('Archives plugin'),
+				'description' => _t('Actions for archives plugin'),
+				'actions' => archivesPlugin::getRoleActionList()
+			);
+			return $pa_role_list;
+		}
 	}
 ?>
