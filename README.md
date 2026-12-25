@@ -46,3 +46,6 @@ and sent by the `Download` action after the same checks as above. Nothing is ser
 
 `root_type` takes a type code (idno of the type in the `object_types` list, ex. `fonds`) or a list of
 codes. A numeric item id is still accepted for existing configurations.
+
+`locale` takes a locale code (ex. `fr_FR`) : only the labels in this language are listed. A numeric
+locale id is still accepted for existing configurations.
