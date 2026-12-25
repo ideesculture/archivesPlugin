@@ -100,6 +100,19 @@
  		}
 
  		/**
+ 		 * Locale id from the "locale" setting: a locale code (ex. fr_FR) or, for older
+ 		 * configurations, a numeric locale id. Null when unset or unknown: labels are not filtered.
+ 		 */
+ 		private function getLocaleId() {
+ 			$locale = trim((string)$this->opo_config->get("locale"));
+ 			if ($locale === '') { return null; }
+ 			if (ctype_digit($locale)) { return (int)$locale ? (int)$locale : null; }
+ 			$t_locale = new ca_locales();
+ 			$locale_id = method_exists($t_locale, 'localeCodeToID') ? $t_locale->localeCodeToID($locale) : ca_locales::codeToID($locale);
+ 			return (int)$locale_id ? (int)$locale_id : null;
+ 		}
+
+ 		/**
  		 * Private working folder for generated files, outside of the web root.
  		 */
  		private function getWorkDir() {
@@ -161,10 +174,9 @@
 				$params[] = $id;
 			}
 
-			$locale = $this->opo_config->get("locale");
-			if(isset($locale) && (int)$locale) {
+			if($locale_id = $this->getLocaleId()) {
 				$query .= " and ca_object_labels.locale_id = ?";
-				$params[] = (int)$locale;
+				$params[] = $locale_id;
 			}
 			// The sort clause comes from the configuration file: only plain column lists are accepted
 			$order = $this->opo_config->get("order");
