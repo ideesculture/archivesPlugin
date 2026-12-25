@@ -63,7 +63,7 @@
 	
 	var generateArchivesPdf = function(object_id) {
 		jQuery("#pdfButton"+object_id+" i").removeClass("far fa-file-pdf").addClass("fas fa-spinner fa-pulse fa-fw");
-		url='/gestion/index.php/archives/archives/Pdf/id/'+object_id;
+		url='<?php print __CA_URL_ROOT__; ?>/index.php/archives/archives/Pdf/id/'+object_id;
 		var that=object_id;
 		jQuery.getJSON(url, function(data) {
 			jQuery("#pdfButton"+that+" i").removeClass("fas fa-spinner fa-pulse fa-fw").addClass("far fa-file-pdf");
