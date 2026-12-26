@@ -29,6 +29,29 @@
 		}
 		# -------------------------------------------------------
 		/**
+		 * A setting of the plugin: conf/local/archives.conf (not versioned) overrides conf/archives.conf
+		 * key by key; a block (displayTemplate, printTemplate) or a list is replaced as a whole.
+		 */
+		public static function setting($ps_key, $ps_plugin_path=null) {
+			static $s_config = array();
+			$vs_path = rtrim($ps_plugin_path ? $ps_plugin_path : __DIR__, '/');
+			if (!isset($s_config[$vs_path])) {
+				$s_config[$vs_path] = array(
+					'base' => Configuration::load($vs_path.'/conf/archives.conf'),
+					'local' => file_exists($vs_path.'/conf/local/archives.conf') ? Configuration::load($vs_path.'/conf/local/archives.conf') : null
+				);
+			}
+			$o_local = $s_config[$vs_path]['local'];
+			if ($o_local) {
+				// a key is taken from the local file only when it is written there (the key lists of Configuration fail on an empty kind)
+				if (in_array($ps_key, $o_local->getScalarKeys() ?: array(), true)) { return $o_local->get($ps_key); }
+				if (is_array($va_list = $o_local->getList($ps_key)) && sizeof($va_list)) { return $va_list; }
+				if (is_array($va_assoc = $o_local->getAssoc($ps_key)) && sizeof($va_assoc)) { return $va_assoc; }
+			}
+			return $s_config[$vs_path]['base']->get($ps_key);
+		}
+		# -------------------------------------------------------
+		/**
 		 * Override checkStatus() to return true - the statisticsViewerPlugin always initializes ok... (part to complete)
 		 */
 		public function checkStatus() {
@@ -36,7 +59,7 @@
 				'description' => $this->getDescription(),
 				'errors' => array(),
 				'warnings' => array(),
-				'available' => ((bool)$this->opo_config->get('enabled'))
+				'available' => ((bool)self::setting('enabled', $this->ops_plugin_path))
 			);
 		}
 		# -------------------------------------------------------
@@ -58,6 +81,7 @@
         public function hookRenderMenuBar($pa_menu_bar) {
             if ($o_req = $this->getRequest()) {
                 // The menu entry is only shown to users allowed to use the plugin
+                if (!self::setting('enabled', $this->ops_plugin_path)) { return $pa_menu_bar; }
                 if (!$o_req->isLoggedIn() || !$o_req->user->canDoAction('can_use_archives_plugin')) { return $pa_menu_bar; }
                 $pa_menu_bar["find"]["navigation"]['archives_menu'] = array(
                     'displayName' => _t('Archives'),

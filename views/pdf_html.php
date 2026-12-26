@@ -40,12 +40,11 @@ function printHierarchyFromItemWithTemplate($db, $id, $template, $level) {
 printHierarchyFromItemWithTemplate($db, $id, $template, 1);
 ?>
 <style>
-	@import url("https://fonts.googleapis.com/css?family=Raleway:200,300,400,600,700");
 	
 
     body {
         font-size:10px;
-  font-family: 'Raleway', sans-serif;
+  font-family: Arial, Helvetica, sans-serif;
         margin:0.5cm;
         padding:0.2cm;
     }
