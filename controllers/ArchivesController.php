@@ -42,7 +42,7 @@
  			// Every action of this controller requires a logged in user holding the plugin action.
  			// The constructor cannot stop the dispatch by itself: each action checks $this->opb_denied first.
  			$this->opb_denied = (
- 				!$this->opo_config->get('enabled')
+ 				!archivesPlugin::setting('enabled')
  				|| !$this->request->isLoggedIn()
  				|| !$this->request->user->canDoAction('can_use_archives_plugin')
  			);
@@ -84,7 +84,7 @@
  		 * (idno of an item of the object_types list) or, for older configurations, a numeric item id.
  		 */
  		private function getRootTypeIds() {
- 			$types = $this->opo_config->get("root_type");
+ 			$types = archivesPlugin::setting("root_type");
  			if (!is_array($types)) { $types = array($types); }
  			$ids = array();
  			foreach ($types as $type) {
@@ -104,7 +104,7 @@
  		 * configurations, a numeric locale id. Null when unset or unknown: labels are not filtered.
  		 */
  		private function getLocaleId() {
- 			$locale = trim((string)$this->opo_config->get("locale"));
+ 			$locale = trim((string)archivesPlugin::setting("locale"));
  			if ($locale === '') { return null; }
  			if (ctype_digit($locale)) { return (int)$locale ? (int)$locale : null; }
  			$t_locale = new ca_locales();
@@ -150,7 +150,7 @@
 			} else {
 				$this->view->setVar("object_id", false);
 			}
- 			$this->view->setVar("template", $this->opo_config->get("template"));
+ 			$this->view->setVar("template", archivesPlugin::setting("template"));
             $this->render('index_html.php');
  		}
 
@@ -160,26 +160,28 @@
 			$id = (int)$this->request->getParameter("id", pInteger);
 			$level = (int)$this->request->getParameter("level", pInteger);
 
-			$query = "SELECT ca_object_labels.object_id, idno, name FROM ca_objects left join ca_object_labels ON ca_objects.object_id = ca_object_labels.object_id AND is_preferred=1 AND deleted=0";
-			$params = array();
+			// One row per record, whatever the language of its labels: the label in the configured locale is
+			// preferred, any other preferred label is used otherwise (a record typed in another language
+			// used to disappear from the tree).
+			$locale_id = (int)$this->getLocaleId();
+			$query = "SELECT ca_objects.object_id, ca_objects.idno, COALESCE(MIN(l1.name), MIN(l2.name)) name FROM ca_objects"
+				." LEFT JOIN ca_object_labels l1 ON l1.object_id = ca_objects.object_id AND l1.is_preferred = 1 AND l1.locale_id = ?"
+				." LEFT JOIN ca_object_labels l2 ON l2.object_id = ca_objects.object_id AND l2.is_preferred = 1";
+			$params = array($locale_id);
 
 			if(!$id) {
 				$type_ids = $this->getRootTypeIds();
 				if (!sizeof($type_ids)) { $type_ids = array(0); }
-				$query .= " WHERE ca_objects.type_id in (".implode(",", array_fill(0, sizeof($type_ids), "?")).") AND parent_id IS null AND ca_objects.deleted=0";
-				$params = $type_ids;
+				$query .= " WHERE ca_objects.type_id in (".implode(",", array_fill(0, sizeof($type_ids), "?")).") AND ca_objects.parent_id IS null AND ca_objects.deleted=0";
+				$params = array_merge($params, $type_ids);
 			} else {
 				if (!$this->getReadableItem($id)) { $this->notFound(); }
-				$query .= " WHERE ca_objects.parent_id = ? and deleted=0";
+				$query .= " WHERE ca_objects.parent_id = ? and ca_objects.deleted=0";
 				$params[] = $id;
 			}
-
-			if($locale_id = $this->getLocaleId()) {
-				$query .= " and ca_object_labels.locale_id = ?";
-				$params[] = $locale_id;
-			}
+			$query .= " GROUP BY ca_objects.object_id";
 			// The sort clause comes from the configuration file: only plain column lists are accepted
-			$order = $this->opo_config->get("order");
+			$order = archivesPlugin::setting("order");
 			if(isset($order) && preg_match('/^[A-Za-z0-9_., ]+$/', (string)$order)) {
 				$query .= " ORDER BY ".$order;
 			}
@@ -205,10 +207,10 @@
 			$this->view->setVar("result_rows", $result_rows);
 			$this->view->setVar("level", $level);
 
-			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate($this->opo_config->get("displayTemplate")));
-            $this->view->setVar("printLevel", $this->opo_config->get("printLevel"));
-            $this->view->setVar("pdfLevel", $this->opo_config->get("pdfLevel"));
-            $this->view->setVar("exportLevel", $this->opo_config->get("exportLevel"));
+			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("displayTemplate")));
+            $this->view->setVar("printLevel", archivesPlugin::setting("printLevel"));
+            $this->view->setVar("pdfLevel", archivesPlugin::setting("pdfLevel"));
+            $this->view->setVar("exportLevel", archivesPlugin::setting("exportLevel"));
 			print $this->render('fetch_html.php');
 			exit();
 		}
@@ -220,7 +222,7 @@
 			if (!$item) { $this->notFound(); }
 			$this->view->setVar("object_id", $id);
 			$this->view->setVar("item", $item);
-			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate($this->opo_config->get("printTemplate")));
+			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("printTemplate")));
 			$result = $this->render('export_html.php');
 			print $result;
 			exit();
@@ -233,7 +235,7 @@
             if (!$item) { $this->notFound(); }
             $this->view->setVar("object_id", $id);
             $this->view->setVar("item", $item);
-            $this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate($this->opo_config->get("printTemplate")));
+            $this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("printTemplate")));
             $result = $this->render('pdf_html.php');
 
             // Generated files are written outside of the web root and served by Download(), never by a direct URL.
@@ -333,10 +335,13 @@
         }
 
         private function ConvertValuesToIdsInsideTemplate($template) {
+            if (!is_array($template)) { return array("_default" => ""); }
             foreach($template as $key=>$template_per_id) {
             	if($key == "_default") continue;
-                //print $key."\n";
-                $type_id  = $this->opo_list->getItemIDFromListByItemValue("object_types", $key);
+                // keys are type codes (idno of the object_types list); the value of the item is still accepted for older configurations
+                $type_id  = $this->opo_list->getItemIDFromList("object_types", $key);
+                if (!$type_id) { $type_id  = $this->opo_list->getItemIDFromListByItemValue("object_types", $key); }
+                if (!$type_id) { unset($template[$key]); continue; }
                 $template[$type_id] = $template[$key];
                 unset($template[$key]);
             }
