@@ -94,7 +94,7 @@ The years of each value of the delay list are given by `comm_delays`; the delive
 | Format | How |
 |---|---|
 | PDF | the print templates of this plugin (`printTemplate`) |
-| Word | the `documentTemplates` plugin, with the template `modeles/instrument_de_recherche.docx`: a table row repeated over the descendants of the record, `{{repeat ca_objects descendants=1}}` |
+| Word | the `documentTemplates` plugin, with the template `modeles/instrument_de_recherche.docx`: a hierarchical list on A4, each record pushed to the right by its level: `{{repeat ca_objects descendants=1 indent=0.7cm compact=1}}` |
 | EAD 2002, EAD3 1.1 | the **native data exporter** of CollectiveAccess |
 
 For EAD, the plugin writes the mapping of each format from its settings (`ead_fields`: EAD element = field),
