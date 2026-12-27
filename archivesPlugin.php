@@ -114,6 +114,25 @@
             return $pa_menu_bar;
         }
 		# -------------------------------------------------------
+		/** Left column of an archive record: EAD export of the record and of what hangs from it. Added to what other plugins put there. */
+		public function hookAppendToEditorInspector(array $pa_params = array()) {
+			$t_item = $pa_params['t_item'] ?? null;
+			try {
+				if (!self::setting('enabled', $this->ops_plugin_path) || !($t_item instanceof ca_objects) || !($vn_id = (int)$t_item->getPrimaryKey())) { return $pa_params; }
+				if (!($o_req = $this->getRequest()) || !$o_req->isLoggedIn() || !$o_req->user->canDoAction('can_use_archives_plugin')) { return $pa_params; }
+				$va_types = self::setting('comm_types', $this->ops_plugin_path);
+				if (!self::setting('ead_enabled', $this->ops_plugin_path) || !is_array($va_types) || !in_array((string)$t_item->getTypeCode(), $va_types, true)) { return $pa_params; }
+				$vs_buf = "<div style='margin:8px 10px;font-size:12px;'><strong>".htmlspecialchars(IdC::_t('Finding aid in EAD'))."</strong><br>";
+				foreach(array('ead2002' => 'EAD 2002', 'ead3' => 'EAD3 1.1') as $vs_format => $vs_label) {
+					$vs_buf .= "<a href='".htmlspecialchars(caNavUrl($o_req, 'archives', 'archives', 'Ead', array('id' => $vn_id, 'format' => $vs_format)), ENT_QUOTES)."' style='display:inline-block;margin:4px 6px 0 0;padding:3px 10px;border-radius:4px;background:#1f6f8b;color:#fff;text-decoration:none;'>".$vs_label."</a>";
+				}
+				$pa_params['caEditorInspectorAppend'] = (string)($pa_params['caEditorInspectorAppend'] ?? '').$vs_buf."</div>";
+			} catch (Throwable $e) {
+				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookAppendToEditorInspector');
+			}
+			return $pa_params;
+		}
+		# -------------------------------------------------------
 		/** State and date of communicability are computed again each time a record is saved in the editor */
 		public function hookSaveItem(array $pa_params = array()) {
 			try {
