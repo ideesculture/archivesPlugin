@@ -11,7 +11,7 @@ $table = function(string $group, bool $tick) use ($groups, $totals, $limit, $e, 
 		<tbody>
 <?php	foreach($groups[$group] as $row) { ?>
 			<tr>
-<?php		if ($tick) { ?><td><?php if ($row['saveable']) { ?><input type="checkbox" name="ids[]" value="<?= (int)$row['id']; ?>" aria-label="<?= $e(IdC::_t('Put %1 on the slip', $row['idno'])); ?>"><?php } ?></td><?php } ?>
+<?php		if ($tick) { ?><td><?php if ($row['saveable']) { ?><input type="checkbox" name="ids[]" value="<?= (int)$row['id']; ?>"<?= !empty($row['confirm']) ? ' data-confirm="1"' : ''; ?> aria-label="<?= $e(IdC::_t('Put %1 on the slip', $row['idno'])); ?>"><?php } ?></td><?php } ?>
 				<td><a href="<?= $e(caEditorUrl($this->request, 'ca_objects', $row['id'])); ?>"><?= $e(($row['idno'] !== '') ? $row['idno'] : '#'.$row['id']); ?></a></td>
 				<td><?= $e($row['title']); ?></td><td><?= $e($row['rule']); ?></td><td><?= $e($row['years']); ?></td><td><?= $e($show_day($row['day'])); ?></td><td><?= $e($row['fate']); ?></td>
 			</tr>
@@ -36,8 +36,20 @@ $table = function(string $group, bool $tick) use ($groups, $totals, $limit, $e, 
 	<h2><?= $e(IdC::_t('Past their due date (%1)', (int)$totals['due'])); ?></h2>
 	<?= caFormTag($this->request, 'CreateSlip', 'acCreateSlip', 'archives/Eliminations', 'post', 'multipart/form-data', '_top', ['noCSRFToken' => false, 'disableUnsavedChangesWarning' => true]); ?>
 <?php $table('due', true); ?>
-<?php if (sizeof($groups['due'])) { ?><button type="submit" class="acButton"><?= $e(IdC::_t('Create the disposal slip')); ?></button><?php } ?>
+<?php if (sizeof($groups['due'])) { ?><input type="hidden" name="confirm_fates" value="0"><button type="submit" class="acButton"><?= $e(IdC::_t('Create the disposal slip')); ?></button><?php } ?>
 	</form>
+	<script>
+		// A record to be sorted goes on a disposal slip only after the archivist has confirmed it
+		(function () {
+			var form = document.getElementById('acCreateSlip'); if (!form) { return; }
+			form.addEventListener('submit', function (e) {
+				var n = form.querySelectorAll('input[name="ids[]"][data-confirm]:checked').length;
+				if (!n) { return; }
+				if (window.confirm(<?= json_encode(IdC::_t('%1 of the records ticked are to be sorted, not disposed of. Put them on the disposal slip all the same?', '%1')); ?>.replace('%1', n))) { form.elements['confirm_fates'].value = '1'; }
+				else { e.preventDefault(); }
+			});
+		})();
+	</script>
 <?php if ($totals['undated']) { ?><p class="acMuted"><?= $e(IdC::_t('%1 record(s) with a retention rule have no end date: their due date cannot be computed.', (int)$totals['undated'])); ?></p><?php } ?>
 
 	<h2><?= $e(IdC::_t('On a disposal slip (%1)', (int)$totals['proposed'])); ?></h2>
