@@ -7,7 +7,7 @@ require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesCommunicabilite.php')
 
 class CommunicabiliteController extends ActionController {
 	# -------------------------------------------------------
-	const ROWS = 300;
+	const ROWS = 100;
 	/** @var ArchivesCommunicabilite */
 	protected $engine;
 	# -------------------------------------------------------
@@ -29,26 +29,25 @@ class CommunicabiliteController extends ActionController {
 	public function Index() {
 		if (!$this->allowed()) { return; }
 		$open = $this->engine->setting('open'); $undetermined = $this->engine->setting('undetermined'); $public = (int)$this->engine->setting('public_access');
-		$groups = ['to_publish' => [], 'undetermined' => [], 'closed' => []]; $totals = ['to_publish' => 0, 'undetermined' => 0, 'closed' => 0];
-		foreach($this->engine->candidateIds() as $id) {
-			$t_object = new ca_objects($id);
-			// a record the user may not read is left out of the lists and of the counts
-			if (!$this->engine->concerns($t_object) || !$t_object->isReadable($this->request)) { continue; }
-			$computed = $this->engine->compute($t_object);
-			if ($computed['state'] === '') { continue; }
-			if ($computed['state'] === $undetermined) { $group = 'undetermined'; }
-			elseif ($computed['state'] === $open) { if ((int)$t_object->get('access') === $public) { continue; } $group = 'to_publish'; }
-			else { $group = 'closed'; }
-			$totals[$group]++;
-			if (sizeof($groups[$group]) >= self::ROWS) { continue; }
-			$groups[$group][] = [
-				'id' => $id, 'idno' => (string)$t_object->get('ca_objects.idno'), 'title' => (string)$t_object->get('ca_objects.preferred_labels.name'),
-				'level' => (string)$t_object->get('ca_objects.type_id', ['convertCodesToDisplayText' => true]),
-				'delay' => (string)$t_object->get('ca_objects.'.$this->engine->setting('delay'), ['convertCodesToDisplayText' => true]),
-				'day' => (int)$computed['day'], 'corrected' => $computed['corrected'], 'restricted' => $computed['restricted'], 'saveable' => $t_object->isSaveable($this->request)
-			];
+		// the lists are read from the state stored on the records (kept up to date at each save and by the
+		// periodic task); only the records shown are loaded
+		$groups = ['to_publish' => [], 'undetermined' => [], 'closed' => []]; $totals = [];
+		foreach(array_keys($groups) as $group) {
+			$listed = $this->engine->listed($group, self::ROWS);
+			$totals[$group] = $listed['total'];
+			foreach($listed['ids'] as $id) {
+				$t_object = new ca_objects($id);
+				// a record the user may not read is left out of the list
+				if (!$this->engine->concerns($t_object) || !$t_object->isReadable($this->request)) { continue; }
+				$computed = $this->engine->compute($t_object);
+				$groups[$group][] = [
+					'id' => $id, 'idno' => (string)$t_object->get('ca_objects.idno'), 'title' => (string)$t_object->get('ca_objects.preferred_labels.name'),
+					'level' => (string)$t_object->get('ca_objects.type_id', ['convertCodesToDisplayText' => true]),
+					'delay' => (string)$t_object->get('ca_objects.'.$this->engine->setting('delay'), ['convertCodesToDisplayText' => true]),
+					'day' => (int)$computed['day'], 'corrected' => $computed['corrected'], 'restricted' => $computed['restricted'], 'saveable' => $t_object->isSaveable($this->request)
+				];
+			}
 		}
-		usort($groups['closed'], fn($a, $b) => $a['day'] <=> $b['day']);
 		$this->view->setVar('groups', $groups);
 		$this->view->setVar('totals', $totals);
 		$this->view->setVar('rows', self::ROWS);

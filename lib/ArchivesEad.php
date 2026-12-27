@@ -25,7 +25,7 @@ class ArchivesEad {
 			'country' => trim((string)$get('ead_country_code')), 'agency' => trim((string)$get('ead_agency_code')), 'repository' => trim((string)$get('ead_repository_name')),
 			'language_code' => trim((string)$get('ead_language_code')) ?: 'fre', 'language_name' => trim((string)$get('ead_language_name')) ?: 'français',
 			'creators' => array_values(array_filter(array_map('strval', is_array($get('ead_creator_relationship_types')) ? $get('ead_creator_relationship_types') : []), 'strlen')),
-			'depth' => max(1, min(12, (int)$get('ead_depth') ?: 8)),
+			'depth' => max(1, min(12, (int)$get('ead_depth') ?: 12)),
 			'fields' => $fields
 		];
 	}
@@ -84,9 +84,20 @@ class ArchivesEad {
 		}
 	}
 	# -------------------------------------------------------
-	/** Rows of the mapping of a format: [mode, id, parent, element, source, options] */
-	public function mapping(string $format) : array {
+	/**
+	 * Rows of a mapping: [mode, id, parent, element, source, options]. Two mappings by format: "top" writes
+	 * the header and the description of the record exported, "component" the description of one record under
+	 * it. The plugin walks the tree itself and asks the exporter for one record at a time: memory stays flat
+	 * whatever the size of the tree.
+	 */
+	public function mapping(string $format, string $part='top') : array {
 		$info = self::FORMATS[$format]; $ead3 = ($format === 'ead3'); $this->rows = [];
+		if ($part === 'component') {
+			$this->row('c', '', 'c');
+			$this->row('c.level', 'c', '@level', 'ca_objects.type_id', ['convertCodesToIdno' => 1]);
+			$this->describe($format, 'c', 'c', false);
+			return $this->rows;
+		}
 		$this->row('ead', '', 'ead');
 		$this->constant('ead.ns', 'ead', '@xmlns', $info['namespace']);
 		if ($ead3) {
@@ -122,35 +133,23 @@ class ArchivesEad {
 		$this->row('archdesc', 'ead', 'archdesc');
 		$this->row('archdesc.level', 'archdesc', '@level', 'ca_objects.type_id', ['convertCodesToIdno' => 1]);
 		$this->describe($format, 'archdesc', 'a', true);
-		// what hangs from the record: <dsc>, then one component per child, level after level
-		$this->row('dsc', 'archdesc', 'dsc', '', ['omitIfNoChildren' => 1]);
-		if ($ead3) { $this->constant('dsc.type', 'dsc', '@dsctype', 'combined'); }
-		$parent = 'dsc';
-		for($level = 1; $level <= $this->settings['depth']; $level++) {
-			$p = sprintf('c%02d', $level);
-			$this->row($p, $parent, $p, '', ['context' => 'children']);
-			$this->row("$p.level", $p, '@level', 'ca_objects.type_id', ['convertCodesToIdno' => 1]);
-			$this->describe($format, $p, $p, false);
-			$parent = $p;
-		}
 		return $this->rows;
 	}
 	# -------------------------------------------------------
-	/** Signature of what the mapping of a format is made of: it is loaded again when this changes */
-	private function signature(string $format) : string {
-		return md5(json_encode([$this->mapping($format), self::FORMATS[$format]]));
-	}
-	# -------------------------------------------------------
-	/** Makes sure the exporter of a format is loaded and up to date; returns its code, or null with $error filled */
-	public function exporter(string $format, ?string &$error=null) : ?string {
+	/** Makes sure the exporter of a part of a format is loaded and up to date; returns its code, or null with $error filled */
+	public function exporter(string $format, string $part='top', ?string &$error=null) : ?string {
 		if (!isset(self::FORMATS[$format])) { $error = 'unknown format'; return null; }
-		$info = self::FORMATS[$format]; $signature = $this->signature($format);
-		$key = 'archives_ead_signature_'.$format;
+		$info = self::FORMATS[$format];
+		$code = $info['code'].(($part === 'component') ? '_c' : ''); $name = $info['name'].(($part === 'component') ? ' (composant)' : '');
+		$mapping = $this->mapping($format, $part);
+		// the mapping is loaded again when what it is made of changes
+		$signature = md5(json_encode([$mapping, $code, $name]));
+		$key = 'archives_ead_signature_'.$format.'_'.$part;
 		$o_vars = new ApplicationVars();
-		if (($o_vars->getVar($key) === $signature) && ca_data_exporters::loadExporterByCode($info['code'])) { return $info['code']; }
+		if (($o_vars->getVar($key) === $signature) && ca_data_exporters::loadExporterByCode($code)) { return $code; }
 		$rows = [['Rule type', 'ID', 'Parent ID', 'Element', 'Source', 'Options', 'Notes']];
-		foreach($this->mapping($format) as $row) { $rows[] = $row; }
-		foreach(['code' => $info['code'], 'name' => $info['name'], 'table' => 'ca_objects', 'exporter_format' => 'XML'] as $name => $value) { $rows[] = ['Setting', $name, $value]; }
+		foreach($mapping as $row) { $rows[] = $row; }
+		foreach(['code' => $code, 'name' => $name, 'table' => 'ca_objects', 'exporter_format' => 'XML'] as $setting => $value) { $rows[] = ['Setting', $setting, $value]; }
 		$file = caGetTempDirPath().'/archives_'.$format.'_'.bin2hex(random_bytes(6)).'.xlsx';
 		$spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
 		$sheet = $spreadsheet->getActiveSheet();
@@ -161,20 +160,73 @@ class ArchivesEad {
 		@unlink($file);
 		if (!$t_exporter) { $error = join('; ', is_array($errors) ? $errors : [(string)$errors]); return null; }
 		$o_vars->setVar($key, $signature); $o_vars->save();
-		return $info['code'];
+		return $code;
 	}
 	# -------------------------------------------------------
-	/** XML of a record and of what hangs from it; null with $error filled when the export fails */
-	public function export(string $format, int $object_id, ?string &$error=null) : ?string {
-		// EAD3 requires the agency that maintains the description
-		if (($format === 'ead3') && ($this->settings['agency'] === '') && ($this->settings['repository'] === '')) { $error = 'agency_missing'; return null; }
-		if (!($code = $this->exporter($format, $error))) { return null; }
+	/** Children of a record, in the order of the tree: rank, identifier */
+	private function children(Db $o_db, int $parent_id) : array {
+		$qr = $o_db->query("SELECT object_id FROM ca_objects WHERE parent_id = ? AND deleted = 0 ORDER BY `rank`, idno_sort, object_id", [$parent_id]);
+		$ids = []; while($qr->nextRow()) { $ids[] = (int)$qr->get('object_id'); }
+		return $ids;
+	}
+	# -------------------------------------------------------
+	/** Number of levels under a record (0 when nothing hangs from it) */
+	public function depthUnder(int $object_id) : int {
+		$o_db = new Db(); $depth = 0; $level = [$object_id];
+		while(sizeof($level) && ($depth < 100)) {
+			$qr = $o_db->query("SELECT object_id FROM ca_objects WHERE parent_id IN (?) AND deleted = 0", [$level]);
+			$level = []; while($qr->nextRow()) { $level[] = (int)$qr->get('object_id'); }
+			if (sizeof($level)) { $depth++; }
+		}
+		return $depth;
+	}
+	# -------------------------------------------------------
+	/** XML of one record from an exporter, without its XML declaration */
+	private function fragment(string $code, int $object_id) : string {
 		$xml = ca_data_exporters::exportRecord($code, $object_id, ['singleRecord' => true]);
-		if (!is_string($xml) || ($xml === '')) { $error = 'empty export'; return null; }
-		// the exporter writes one indented document; elements left without content by a missing value are dropped
-		$dom = new DOMDocument('1.0', 'UTF-8'); $dom->preserveWhiteSpace = false; $dom->formatOutput = true;
-		if (!@$dom->loadXML($xml)) { $error = 'the exporter did not return XML'; return null; }
-		return $dom->saveXML();
+		return is_string($xml) ? trim((string)preg_replace('!^\s*<\?xml[^>]*\?>\s*!', '', $xml)) : '';
+	}
+	# -------------------------------------------------------
+	/**
+	 * Writes the EAD document of a record and of everything that hangs from it, piece by piece, through $write.
+	 * Components are numbered (c01... c12) when the tree fits in twelve levels (or in ead_depth), unnumbered
+	 * (c) otherwise, as both formats allow. $can_read, when given, says whether a record may be shown: a record
+	 * refused is left out with what hangs from it. Returns the number of components written, or null with $error.
+	 */
+	public function stream(string $format, int $object_id, callable $write, ?callable $can_read=null, ?string &$error=null) : ?int {
+		if (($format === 'ead3') && ($this->settings['agency'] === '') && ($this->settings['repository'] === '')) { $error = 'agency_missing'; return null; }
+		if (!($top = $this->exporter($format, 'top', $error)) || !($component = $this->exporter($format, 'component', $error))) { return null; }
+		$head = $this->fragment($top, $object_id);
+		if (($head === '') || (($cut = strrpos($head, '</archdesc>')) === false)) { $error = 'empty export'; return null; }
+		$o_db = new Db(); $count = 0;
+		$numbered = ($this->depthUnder($object_id) <= $this->settings['depth']);
+		$walk = function(int $parent_id, int $level) use (&$walk, &$count, $o_db, $component, $write, $can_read, $numbered) {
+			foreach($this->children($o_db, $parent_id) as $id) {
+				if ($can_read && !$can_read($id)) { continue; }
+				$xml = $this->fragment($component, $id);
+				if (($xml === '') || (($end = strrpos($xml, '</c>')) === false)) { continue; }
+				$tag = $numbered ? sprintf('c%02d', $level) : 'c';
+				$write('<'.$tag.substr($xml, 2, $end - 2));
+				$count++;
+				$walk($id, $level + 1);
+				$write('</'.$tag.">\n");
+			}
+		};
+		$write('<?xml version="1.0" encoding="UTF-8"?>'."\n".substr($head, 0, $cut));
+		if (sizeof($this->children($o_db, $object_id))) {
+			$write('<dsc'.(($format === 'ead3') ? ' dsctype="combined"' : '').">\n");
+			$walk($object_id, 1);
+			$write("</dsc>\n");
+		}
+		$write(substr($head, $cut)."\n");
+		return $count;
+	}
+	# -------------------------------------------------------
+	/** XML of a record and of what hangs from it, as one string (small trees, tests); null with $error filled when the export fails */
+	public function export(string $format, int $object_id, ?string &$error=null) : ?string {
+		$xml = '';
+		if ($this->stream($format, $object_id, function(string $piece) use (&$xml) { $xml .= $piece; }, null, $error) === null) { return null; }
+		return $xml;
 	}
 	# -------------------------------------------------------
 }

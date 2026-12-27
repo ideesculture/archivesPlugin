@@ -8,7 +8,7 @@ require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesEliminations.php');
 
 class EliminationsController extends ActionController {
 	# -------------------------------------------------------
-	const ROWS = 300;
+	const ROWS = 100;
 	/** @var ArchivesEliminations */
 	protected $engine;
 	# -------------------------------------------------------
@@ -31,25 +31,20 @@ class EliminationsController extends ActionController {
 	# -------------------------------------------------------
 	public function Index() {
 		if (!$this->allowed()) { return; }
-		$today = (int)date('Ymd'); $listed = $this->engine->setting('fates_listed');
-		$groups = ['due' => [], 'proposed' => [], 'done' => [], 'later' => []]; $totals = ['due' => 0, 'proposed' => 0, 'done' => 0, 'later' => 0, 'undated' => 0];
-		foreach($this->engine->candidateIds() as $id) {
-			$t_object = new ca_objects($id);
-			if (!$this->engine->concerns($t_object) || !$t_object->isReadable($this->request)) { continue; }
-			$computed = $this->engine->compute($t_object);
-			if (!in_array($computed['fate'], $listed, true)) { continue; }
-			$state = (string)$t_object->get('ca_objects.'.$this->engine->setting('state'), ['convertCodesToIdno' => true]);
-			if ($state === $this->engine->setting('done')) { $group = 'done'; }
-			elseif ($state === $this->engine->setting('proposed')) { $group = 'proposed'; }
-			elseif (!$computed['day']) { $totals['undated']++; continue; }
-			else { $group = ($computed['day'] <= $today) ? 'due' : 'later'; }
-			$totals[$group]++;
-			if (sizeof($groups[$group]) >= self::ROWS) { continue; }
-			$groups[$group][] = ['id' => $id, 'idno' => (string)$t_object->get('ca_objects.idno'), 'title' => (string)$t_object->get('ca_objects.preferred_labels.name'),
-				'rule' => (string)($computed['rule']['name'] ?? ''), 'years' => $computed['rule']['years'] ?? null, 'day' => (int)$computed['day'],
-				'fate' => (string)$t_object->get('ca_objects.'.$this->engine->setting('fate'), ['convertCodesToDisplayText' => true]), 'saveable' => $t_object->isSaveable($this->request)];
+		// the lists are read from the values stored on the records; only the records shown are loaded
+		$groups = ['due' => [], 'proposed' => [], 'done' => [], 'later' => []]; $totals = ['undated' => $this->engine->listed('undated', 0)['total']];
+		foreach(array_keys($groups) as $group) {
+			$listed = $this->engine->listed($group, self::ROWS);
+			$totals[$group] = $listed['total'];
+			foreach($listed['ids'] as $id) {
+				$t_object = new ca_objects($id);
+				if (!$this->engine->concerns($t_object) || !$t_object->isReadable($this->request)) { continue; }
+				$computed = $this->engine->compute($t_object);
+				$groups[$group][] = ['id' => $id, 'idno' => (string)$t_object->get('ca_objects.idno'), 'title' => (string)$t_object->get('ca_objects.preferred_labels.name'),
+					'rule' => (string)($computed['rule']['name'] ?? ''), 'years' => $computed['rule']['years'] ?? null, 'day' => (int)$computed['day'],
+					'fate' => (string)$t_object->get('ca_objects.'.$this->engine->setting('fate'), ['convertCodesToDisplayText' => true]), 'saveable' => $t_object->isSaveable($this->request)];
+			}
 		}
-		usort($groups['later'], fn($a, $b) => $a['day'] <=> $b['day']);
 		$this->view->setVar('groups', $groups);
 		$this->view->setVar('totals', $totals);
 		$this->view->setVar('rows', self::ROWS);

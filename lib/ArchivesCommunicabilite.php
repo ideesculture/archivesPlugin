@@ -121,13 +121,80 @@ class ArchivesCommunicabilite {
 		return $ids;
 	}
 	# -------------------------------------------------------
+	/** SQL join giving, as {alias}.item_id or {alias}.value_decimal1, the value a record carries in a field */
+	public static function valueJoin(string $alias, string $element_code, bool $inner=false) : string {
+		$element_id = (int)ca_metadata_elements::getElementID($element_code);
+		$table_num = (int)Datamodel::getTableNum('ca_objects');
+		return ($inner ? 'INNER' : 'LEFT')." JOIN (SELECT a.row_id, MAX(v.item_id) AS item_id, MAX(v.value_decimal1) AS value_decimal1 FROM ca_attributes a INNER JOIN ca_attribute_values v ON v.attribute_id = a.attribute_id
+			WHERE a.table_num = {$table_num} AND a.element_id = {$element_id} AND v.element_id = {$element_id} AND (v.item_id IS NOT NULL OR v.value_decimal1 IS NOT NULL) GROUP BY a.row_id) {$alias} ON {$alias}.row_id = o.object_id";
+	}
+	# -------------------------------------------------------
+	/** item_id of a value of the list of a list element; 0 when unknown */
+	public static function itemId(string $element_code, string $idno) : int {
+		$t_element = ca_metadata_elements::getInstance($element_code);
+		if (!$t_element || ($idno === '')) { return 0; }
+		$t_list = new ca_lists();
+		return (int)$t_list->getItemIDFromList((int)$t_element->get('list_id'), $idno);
+	}
+	# -------------------------------------------------------
+	/** Today as a historic timestamp, end of the day: what a stored date is compared to */
+	public static function todayValue() : string { return date('Y').'.'.date('md').'235959'; }
+	# -------------------------------------------------------
+	private function typeIds() : array {
+		$t_list = new ca_lists(); $type_ids = [];
+		foreach($this->settings['types'] as $code) { if ($id = (int)$t_list->getItemIDFromList('object_types', $code)) { $type_ids[] = $id; } }
+		return $type_ids;
+	}
+	# -------------------------------------------------------
 	/**
-	 * Computes every candidate again (a date reached since the last run changes a state) and, when the
+	 * Ids of the records whose stored state may be out of date without anybody having saved them: those that
+	 * carry a delay or a corrected date and no state yet, and those not communicable whose date is reached.
+	 */
+	public function staleIds() : array {
+		if (!$this->settings['enabled'] || !sizeof($type_ids = $this->typeIds())) { return []; }
+		$o_db = new Db(); $ids = [];
+		$corrected = ($this->settings['corrected'] !== '') ? self::valueJoin('c', $this->settings['corrected']) : '';
+		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o ".self::valueJoin('d', $this->settings['delay'])." {$corrected} ".self::valueJoin('s', $this->settings['state'])."
+			WHERE o.deleted = 0 AND o.type_id IN (?) AND s.item_id IS NULL AND (d.item_id IS NOT NULL".($corrected ? ' OR c.value_decimal1 IS NOT NULL' : '').")", [$type_ids]);
+		while($qr->nextRow()) { $ids[(int)$qr->get('object_id')] = true; }
+		if ($closed = self::itemId($this->settings['state'], $this->settings['closed'])) {
+			$qr = $o_db->query("SELECT o.object_id FROM ca_objects o ".self::valueJoin('s', $this->settings['state'], true)." ".self::valueJoin('x', $this->settings['computed'], true)."
+				WHERE o.deleted = 0 AND o.type_id IN (?) AND s.item_id = ? AND x.value_decimal1 <= ?", [$type_ids, $closed, self::todayValue()]);
+			while($qr->nextRow()) { $ids[(int)$qr->get('object_id')] = true; }
+		}
+		return array_keys($ids);
+	}
+	# -------------------------------------------------------
+	/**
+	 * Records by stored state, for the lists: ['total' => n, 'ids' => first ids]. $group is to_publish
+	 * (communicable and not published), undetermined or closed (soonest date first).
+	 */
+	public function listed(string $group, int $limit) : array {
+		$out = ['total' => 0, 'ids' => []];
+		if (!$this->settings['enabled'] || !sizeof($type_ids = $this->typeIds())) { return $out; }
+		$state = ['to_publish' => $this->settings['open'], 'undetermined' => $this->settings['undetermined'], 'closed' => $this->settings['closed']][$group] ?? '';
+		if (!($item_id = self::itemId($this->settings['state'], $state))) { return $out; }
+		$where = "o.deleted = 0 AND o.type_id IN (?) AND s.item_id = ?"; $params = [$type_ids, $item_id];
+		if ($group === 'to_publish') { $where .= " AND o.access <> ?"; $params[] = (int)$this->settings['public_access']; }
+		$joins = self::valueJoin('s', $this->settings['state'], true)." ".self::valueJoin('x', $this->settings['computed']);
+		$o_db = new Db();
+		$qr = $o_db->query("SELECT COUNT(*) AS n FROM ca_objects o {$joins} WHERE {$where}", $params);
+		if ($qr->nextRow()) { $out['total'] = (int)$qr->get('n'); }
+		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY ".(($group === 'closed') ? 'x.value_decimal1, ' : '')."o.idno_sort, o.object_id LIMIT ".max(1, $limit), $params);
+		while($qr->nextRow()) { $out['ids'][] = (int)$qr->get('object_id'); }
+		return $out;
+	}
+	# -------------------------------------------------------
+	/**
+	 * Brings the stored states up to date (a date reached since the last run changes a state) and, when the
 	 * instance asks for it, publishes the records that became communicable. Returns [changed, published].
 	 */
-	public function refresh() : array {
+	public function refresh(bool $everything=false) : array {
 		$changed = 0; $published = 0;
-		foreach($this->candidateIds() as $id) {
+		// the periodic task only looks at the records that may have changed by themselves; $everything is for maintenance
+		$ids = $everything ? $this->candidateIds() : $this->staleIds();
+		if (!$everything && $this->settings['auto_publish']) { $ids = array_values(array_unique(array_merge($ids, $this->listed('to_publish', 5000)['ids']))); }
+		foreach($ids as $id) {
 			$t_object = new ca_objects($id);
 			if (!$this->concerns($t_object)) { continue; }
 			if ($this->apply($t_object)) { $changed++; }

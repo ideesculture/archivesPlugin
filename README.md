@@ -75,9 +75,13 @@ Each archive record can carry a **delay** chosen in a list. The plugin computes 
 A **corrected date**, filled with its reason, replaces the computed one. State and date are computed again each
 time a record is saved, and by the periodic task (a date reached changes a state without anybody saving).
 
-**Tools > Communicability of archives** lists the records that became communicable and are not published
+**Tools > Archives > Communicability** lists the records that became communicable and are not published
 (with a *Publish* button, except for the records that carry a restriction), the records to be determined, and
 the records not communicable yet.
+
+The lists are read from the state stored on the records, and only the first hundred records of each list are
+loaded. The periodic task only looks at the records whose state may have changed without anybody saving them
+(a delay and no state yet, or a date reached): 0.2 s measured on 14,500 records carrying a delay.
 
 `comm_auto_publish = 1` lets the periodic task publish the records that become communicable. It never touches
 a record to be determined or a record carrying a restriction. It is off by default: the archivist decides.
@@ -103,7 +107,12 @@ that hangs from it (`c01`, `c02`... down to `ead_depth`).
 - Dates are written with their normalised form (`normal="1912-03-05/1913-06-12"`), the date of
   communicability as `<accessrestrict type="communicabilite">`.
 - A field missing from the data model is left out of the mapping.
-- The export holds every record under the one exported: it is not filtered record by record.
+- The plugin walks the tree itself and asks the exporter for one record at a time, written to a file as it
+  goes: memory stays flat whatever the size of the tree (about 100 MB measured for 2,958 records, against more
+  than 1 GB when the exporter was given the whole tree). Count about 15 ms a record.
+- Components are numbered (`c01`... `c12`) when the tree fits in `ead_depth` levels (12 by default, the most
+  EAD 2002 allows), and unnumbered (`c`) otherwise.
+- A record the user may not read is left out of the file, with what hangs from it.
 
 Both exports were validated against the official schemas (`ead.xsd` release 20210412, `ead3.xsd` release 1.1.1).
 
@@ -114,7 +123,7 @@ Off by default (`elim_enabled = 0`). When on:
 - a **retention rule** (record of `ca_occurrences`) holds a type of document, a number of years and a final fate;
 - a record names its type of document by a relationship to a rule; its **due date** (end of its dates plus
   the years of the rule) and its **final fate** are computed and stored on the record;
-- **Tools > Retention periods and disposal** lists the records past their due date. The records ticked go on a
+- **Tools > Archives > Retention periods and disposal** lists the records past their due date. The records ticked go on a
   **disposal slip** (record of `ca_occurrences`), printed with the template `modeles/bordereau_elimination.docx`;
 - once the signature of the slip is filled, a button of the slip marks its records as **disposed of**. Their
   records are kept, as a proof.

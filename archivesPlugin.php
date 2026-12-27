@@ -98,25 +98,28 @@
                     ),
                     'requires' => array('action:can_use_archives_plugin' => 'AND')
                 );
-                // list of the records that became communicable, in the shared "Outils" menu
+                // "Archives" entry of the shared "Outils" menu, with one line per function that is turned on
                 require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
+                require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+                $va_entries = array();
                 $o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
                 if ($o_comm->enabled()) {
-                    if (!isset($pa_menu_bar['idc_tools'])) { $pa_menu_bar['idc_tools'] = array('displayName' => IdC::_t('Tools'), 'navigation' => array()); }
-                    if (!is_array($pa_menu_bar['idc_tools']['navigation'] ?? null)) { $pa_menu_bar['idc_tools']['navigation'] = array(); }
-                    $pa_menu_bar['idc_tools']['navigation']['archives_communicabilite'] = array(
-                        'displayName' => IdC::_t('Communicability of archives'),
-                        'default' => array('module' => 'archives', 'controller' => 'Communicabilite', 'action' => 'Index')
-                    );
+                    $va_entries['archives_communicabilite'] = array('displayName' => IdC::_t('Communicability'), 'default' => array('module' => 'archives', 'controller' => 'Communicabilite', 'action' => 'Index'), 'is_enabled' => 1);
                 }
-                require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
                 $o_elim = new ArchivesEliminations($this->ops_plugin_path);
                 if ($o_elim->enabled()) {
+                    $va_entries['archives_eliminations'] = array('displayName' => IdC::_t('Retention periods and disposal'), 'default' => array('module' => 'archives', 'controller' => 'Eliminations', 'action' => 'Index'), 'is_enabled' => 1);
+                }
+                if (sizeof($va_entries)) {
                     if (!isset($pa_menu_bar['idc_tools'])) { $pa_menu_bar['idc_tools'] = array('displayName' => IdC::_t('Tools'), 'navigation' => array()); }
                     if (!is_array($pa_menu_bar['idc_tools']['navigation'] ?? null)) { $pa_menu_bar['idc_tools']['navigation'] = array(); }
-                    $pa_menu_bar['idc_tools']['navigation']['archives_eliminations'] = array(
-                        'displayName' => IdC::_t('Retention periods and disposal'),
-                        'default' => array('module' => 'archives', 'controller' => 'Eliminations', 'action' => 'Index')
+                    // another plugin may have put its own lines under "Archives" already: they are kept, after ours
+                    $va_others = $pa_menu_bar['idc_tools']['navigation']['idc_archives']['submenu']['navigation'] ?? array();
+                    $va_first = reset($va_entries);
+                    $pa_menu_bar['idc_tools']['navigation']['idc_archives'] = array(
+                        'displayName' => _t('Archives'),
+                        'default' => $va_first['default'],
+                        'submenu' => array('navigation' => array_merge($va_entries, is_array($va_others) ? $va_others : array()))
                     );
                 }
             }
@@ -163,6 +166,14 @@
 		/** State and date of communicability are computed again each time a record is saved in the editor */
 		public function hookSaveItem(array $pa_params = array()) {
 			try {
+				// a retention rule that changes moves the due date of every record it applies to
+				if (self::setting('enabled', $this->ops_plugin_path) && (($pa_params['instance'] ?? null) instanceof ca_occurrences)) {
+					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+					$o_elim = new ArchivesEliminations($this->ops_plugin_path);
+					if ($o_elim->isRule($pa_params['instance'])) {
+						foreach($o_elim->recordsOfRule((int)$pa_params['instance']->getPrimaryKey()) as $vn_object_id) { $o_elim->apply(new ca_objects($vn_object_id)); }
+					}
+				}
 				if (self::setting('enabled', $this->ops_plugin_path) && (($pa_params['instance'] ?? null) instanceof ca_objects)) {
 					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
 					$o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
