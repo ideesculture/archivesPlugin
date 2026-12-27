@@ -110,6 +110,9 @@
                 if ($o_elim->enabled()) {
                     $va_entries['archives_eliminations'] = array('displayName' => IdC::_t('Retention periods and disposal'), 'default' => array('module' => 'archives', 'controller' => 'Eliminations', 'action' => 'Index'), 'is_enabled' => 1);
                 }
+                if (self::setting('ead_enabled', $this->ops_plugin_path)) {
+                    $va_entries['archives_ead_exports'] = array('displayName' => IdC::_t('EAD exports'), 'default' => array('module' => 'archives', 'controller' => 'archives', 'action' => 'Exports'), 'is_enabled' => 1);
+                }
                 if (sizeof($va_entries)) {
                     if (!isset($pa_menu_bar['idc_tools'])) { $pa_menu_bar['idc_tools'] = array('displayName' => IdC::_t('Tools'), 'navigation' => array()); }
                     if (!is_array($pa_menu_bar['idc_tools']['navigation'] ?? null)) { $pa_menu_bar['idc_tools']['navigation'] = array(); }
@@ -198,6 +201,11 @@
 					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
 					$o_elim = new ArchivesEliminations($this->ops_plugin_path);
 					if ($o_elim->enabled()) { $o_elim->refresh(); }
+					// one EAD export asked for in the background is written at each run
+					if (self::setting('ead_enabled', $this->ops_plugin_path)) {
+						require_once($this->ops_plugin_path.'/lib/ArchivesEadJobs.php');
+						ArchivesEadJobs::runNext(new ArchivesEad($this->ops_plugin_path), (int)self::setting('ead_keep_hours', $this->ops_plugin_path) ?: 72);
+					}
 				}
 			} catch (Throwable $e) {
 				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookPeriodicTask');

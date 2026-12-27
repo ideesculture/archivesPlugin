@@ -110,6 +110,13 @@ that hangs from it (`c01`, `c02`... down to `ead_depth`).
 - The plugin walks the tree itself and asks the exporter for one record at a time, written to a file as it
   goes: memory stays flat whatever the size of the tree (about 100 MB measured for 2,958 records, against more
   than 1 GB when the exporter was given the whole tree). Count about 15 ms a record.
+- **Large trees are written in the background.** Above `ead_background_over` records (1,500 by default,
+  about 25 seconds), the export is not written while the user waits: the request is kept, the periodic task of
+  CollectiveAccess (`caUtils process-task-queue`, run by cron) writes one document at each run, and the user
+  downloads it from **Tools > Archives > EAD exports**, where the progress is shown. A document is kept
+  `ead_keep_hours` hours (72 by default) and is only given to the user who asked for it. A request left running
+  for more than an hour (a run cut short) is reported as failed. The cron job must leave the run the time it
+  needs: 15 ms a record, so about 8 minutes for 30,000 records.
 - Components are numbered (`c01`... `c12`) when the tree fits in `ead_depth` levels (12 by default, the most
   EAD 2002 allows), and unnumbered (`c`) otherwise.
 - A record the user may not read is left out of the file, with what hangs from it.

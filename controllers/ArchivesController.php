@@ -329,6 +329,22 @@
             $item = $this->getReadableItem($id);
             $o_ead = new ArchivesEad(__CA_APP_DIR__.'/plugins/archives');
             if (!$item || !$o_ead->enabled() || !isset(ArchivesEad::FORMATS[$format])) { $this->notFound(); }
+            // A large tree is not written while the user waits: the request is kept, the periodic task writes the document
+            require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesEadJobs.php');
+            archivesPlugin::loadTranslations(__CA_APP_DIR__.'/plugins/archives');
+            $vn_records = ArchivesEadJobs::countUnder($id);
+            $vn_limit = (int)archivesPlugin::setting('ead_background_over');
+            if (($vn_limit > 0) && ($vn_records > $vn_limit)) {
+                $va_job = ArchivesEadJobs::queue($id, $format, (int)$this->request->getUserID(), (string)$item->get('ca_objects.idno'), $vn_records);
+                if (!$va_job) {
+                    $this->notification->addNotification(IdC::_t('The EAD export failed: %1', 'work folder not writable'), __NOTIFICATION_TYPE_ERROR__);
+                    $this->response->setRedirect(caEditorUrl($this->request, 'ca_objects', $id));
+                } else {
+                    $this->notification->addNotification(IdC::_t('This tree holds %1 records: the export is prepared in the background. It will be listed here when it is ready.', $vn_records), __NOTIFICATION_TYPE_INFO__);
+                    $this->response->setRedirect(caNavUrl($this->request, 'archives', 'archives', 'Exports'));
+                }
+                return;
+            }
             // The document is written to a file of the private work folder piece by piece, then sent: memory stays
             // flat whatever the size of the tree, and nothing is sent when the export fails. Records the user may not
             // read are left out, with what hangs from them.
@@ -359,6 +375,34 @@
             header('X-Content-Type-Options: nosniff');
             readfile($file);
             @unlink($file);
+            exit();
+        }
+
+        /** EAD exports asked for by the user, with their state; a document that is ready is downloaded from here */
+        public function Exports() {
+            if ($this->opb_denied) { return; }
+            require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesEadJobs.php');
+            archivesPlugin::loadTranslations(__CA_APP_DIR__.'/plugins/archives');
+            $vn_user_id = (int)$this->request->getUserID();
+            $this->view->setVar('jobs', array_values(array_filter(ArchivesEadJobs::all(), function($va_job) use ($vn_user_id) { return (int)$va_job['user_id'] === $vn_user_id; })));
+            $this->view->setVar('keep_hours', (int)archivesPlugin::setting('ead_keep_hours') ?: 72);
+            $this->render('ead_exports_html.php');
+        }
+
+        /** Sends the document of an export produced in the background, to the user who asked for it */
+        public function EadFile() {
+            if ($this->opb_denied) { return; }
+            require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesEadJobs.php');
+            $va_job = ArchivesEadJobs::find((string)$this->request->getParameter('job', pString));
+            $file = ($va_job && ((int)$va_job['user_id'] === (int)$this->request->getUserID())) ? ArchivesEadJobs::document($va_job) : null;
+            if (!$file) { $this->notFound(); }
+            $name = preg_replace('![^A-Za-z0-9_.-]+!', '_', (string)$va_job['idno']) ?: ('archives_'.(int)$va_job['object_id']);
+            header('Content-Type: application/xml; charset=utf-8');
+            header('Content-Disposition: attachment; filename="'.$name.'_'.$va_job['format'].'.xml"');
+            header('Content-Length: '.filesize($file));
+            header('Cache-Control: private, no-store');
+            header('X-Content-Type-Options: nosniff');
+            readfile($file);
             exit();
         }
 
