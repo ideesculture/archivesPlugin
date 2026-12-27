@@ -18,8 +18,6 @@
     require_once(__CA_MODELS_DIR__.'/ca_list_items.php');
     require_once(__CA_MODELS_DIR__.'/ca_objects.php');
     require_once(__CA_MODELS_DIR__.'/ca_object_labels.php');
-    // Sortie PDF : wkhtmltopdf + pdfunite (paquets Debian wkhtmltopdf et poppler-utils), voir Pdf().
-    require_once(__CA_APP_DIR__.'/helpers/mediaPluginHelpers.php');
 	error_reporting(E_ERROR);
 
  	class ArchivesController extends ActionController {
@@ -122,20 +120,6 @@
  			return $dir;
  		}
 
- 		/**
- 		 * Removes the files older versions of the plugin generated inside the web-served temp folder
- 		 * of the plugin. Attachment folders (temp/<id>/) are left untouched.
- 		 */
- 		private function purgeLegacyFiles() {
- 			$legacy_dir = realpath(__DIR__."/../temp");
- 			if (!$legacy_dir || !is_dir($legacy_dir)) { return; }
- 			foreach (scandir($legacy_dir) as $file) {
- 				if (preg_match('/^(\d+\.pdf(\.tmp)?|archives_export_pdf_\d+\.(html|pdf))$/', $file) && is_file($legacy_dir."/".$file)) {
- 					@unlink($legacy_dir."/".$file);
- 				}
- 			}
- 		}
-
  		# -------------------------------------------------------
  		# Functions to render views
  		# -------------------------------------------------------
@@ -208,115 +192,13 @@
 			$this->view->setVar("level", $level);
 
 			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("displayTemplate")));
-            $this->view->setVar("printLevel", archivesPlugin::setting("printLevel"));
-            $this->view->setVar("pdfLevel", archivesPlugin::setting("pdfLevel"));
-            $this->view->setVar("exportLevel", archivesPlugin::setting("exportLevel"));
+			// Word and PDF icons of the finding aid, on every row whatever its level
+			require_once(__CA_APP_DIR__.'/plugins/archives/lib/ArchivesFindingAid.php');
+			$this->view->setVar("finding_aid", ArchivesFindingAid::allowed($this->request));
 			print $this->render('fetch_html.php');
 			exit();
 		}
 
- 		public function Export() {
- 			if ($this->opb_denied) { return; }
-			$id = (int)$this->request->getParameter("id", pInteger);
-			$item = $this->getReadableItem($id);
-			if (!$item) { $this->notFound(); }
-			$this->view->setVar("object_id", $id);
-			$this->view->setVar("item", $item);
-			$this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("printTemplate")));
-			$result = $this->render('export_html.php');
-			print $result;
-			exit();
-		}
-
-        public function Pdf() {
-            if ($this->opb_denied) { return; }
-            $id = (int)$this->request->getParameter("id", pInteger);
-            $item = $this->getReadableItem($id);
-            if (!$item) { $this->notFound(); }
-            $this->view->setVar("object_id", $id);
-            $this->view->setVar("item", $item);
-            $this->view->setVar("template", $this->ConvertValuesToIdsInsideTemplate(archivesPlugin::setting("printTemplate")));
-            $result = $this->render('pdf_html.php');
-
-            // Generated files are written outside of the web root and served by Download(), never by a direct URL.
-            $this->purgeLegacyFiles();
-            $work_dir = $this->getWorkDir();
-            if (!$work_dir) {
-                print json_encode(["message" => "Erreur : le dossier de travail du PDF n'est pas accessible en écriture.", "URL" => null]);
-                die();
-            }
-            $html_file = $work_dir."/archives_export_pdf_".$id.".html";
-            $export_pdf = $work_dir."/archives_export_pdf_".$id.".pdf";
-            $final_pdf = $work_dir."/".$id.".pdf";
-            // wkhtmltopdf dessine les polices web (Google Fonts) en traces : le PDF n'a alors aucun texte
-            // recherchable ni copiable. Pour le PDF seulement, on retire l'@import : la police de repli
-            // (sans-serif, DejaVu sur Debian) est integree avec un vrai texte. L'impression HTML n'est pas touchee.
-            $result = preg_replace('/@import\s+url\(\s*["\']?https?:\/\/fonts\.googleapis\.com[^)]*\)\s*;?/i', '', $result);
-            @unlink($html_file);
-            file_put_contents($html_file, $result);
-
-            // Rendu HTML -> PDF par wkhtmltopdf (remplace phantomjs, abandonne et absent des distributions).
-            // Chemin lu dans external_applications.conf de providence (wkhtmltopdf_app).
-            $wkhtmltopdf = caGetExternalApplicationPath('wkhtmltopdf');
-            if (!$wkhtmltopdf || !is_executable($wkhtmltopdf)) { $wkhtmltopdf = '/usr/bin/wkhtmltopdf'; }
-            @unlink($export_pdf);
-            $command = "timeout 240 ".escapeshellarg($wkhtmltopdf)." --quiet --encoding utf-8 --page-size A4"
-                ." --margin-top 15mm --margin-bottom 15mm --margin-left 12mm --margin-right 12mm"
-                ." --load-error-handling ignore --load-media-error-handling ignore"
-                ." ".escapeshellarg($html_file)." ".escapeshellarg($export_pdf)." 2>&1";
-            exec($command, $output, $ret);
-            @unlink($html_file);
-
-            if (!file_exists($export_pdf) || !filesize($export_pdf)) {
-                print json_encode(["message" => "Erreur : le PDF n'a pas pu être généré (wkhtmltopdf).", "URL" => null]);
-                die();
-            }
-
-            // Pièces jointes eventuelles : temp/<id>/<n>_<nom>.pdf, placees avant l'export, dans l'ordre du dossier.
-            $files = [];
-            $attach_dir = realpath(__DIR__."/../temp");
-            $attach_dir = $attach_dir ? $attach_dir."/".$id : null;
-            if ($attach_dir && is_dir($attach_dir)) {
-                foreach (scandir($attach_dir) as $file) {
-                    if ((strpos($file, "_") > 0) && (substr($file, -4) == ".pdf")) {
-                        $parts = explode("_", $file);
-                        if (!((int)$parts[0])) { continue; }
-                        $files[] = $attach_dir."/".$file;
-                    }
-                }
-            }
-
-            // Ecriture sous un nom temporaire puis renommage : on ne sert jamais un PDF a moitie ecrit.
-            $tmp_pdf = $final_pdf.".tmp";
-            @unlink($tmp_pdf);
-            if (sizeof($files)) {
-                // Assemblage par pdfunite (poppler-utils), remplace pdftk.
-                $args = array_map('escapeshellarg', array_merge($files, [$export_pdf, $tmp_pdf]));
-                exec("timeout 120 pdfunite ".implode(" ", $args)." 2>&1", $output, $ret);
-            } else {
-                copy($export_pdf, $tmp_pdf);
-            }
-            @unlink($export_pdf);
-            if (!file_exists($tmp_pdf) || !filesize($tmp_pdf)) {
-                print json_encode(["message" => "Erreur : l'assemblage du PDF a échoué (pdfunite).", "URL" => null]);
-                die();
-            }
-            rename($tmp_pdf, $final_pdf);
-
-			print json_encode(
-				[
-					"message"=>"Le fichier PDF a été créé",
-					"URL"=>__CA_URL_ROOT__."/index.php/archives/archives/Download/id/".$id
-				]
-			);
-
-			die();
-        }
-
-        /**
-         * Sends a PDF generated by Pdf(). Same checks as every other action: logged in user,
-         * plugin action, and read access to the record.
-         */
         /**
          * EAD export of a record and of what hangs from it: format = ead2002 or ead3.
          * The XML comes from the native data exporter; the mapping is written by the plugin (lib/ArchivesEad.php).
@@ -399,23 +281,6 @@
             $name = preg_replace('![^A-Za-z0-9_.-]+!', '_', (string)$va_job['idno']) ?: ('archives_'.(int)$va_job['object_id']);
             header('Content-Type: application/xml; charset=utf-8');
             header('Content-Disposition: attachment; filename="'.$name.'_'.$va_job['format'].'.xml"');
-            header('Content-Length: '.filesize($file));
-            header('Cache-Control: private, no-store');
-            header('X-Content-Type-Options: nosniff');
-            readfile($file);
-            exit();
-        }
-
-        public function Download() {
-            if ($this->opb_denied) { return; }
-            $id = (int)$this->request->getParameter("id", pInteger);
-            $item = $this->getReadableItem($id);
-            $work_dir = $this->getWorkDir();
-            $file = $work_dir ? $work_dir."/".$id.".pdf" : null;
-            if (!$item || !$file || !is_file($file)) { $this->notFound(); }
-
-            header('Content-Type: application/pdf');
-            header('Content-Disposition: inline; filename="archives_'.$id.'.pdf"');
             header('Content-Length: '.filesize($file));
             header('Cache-Control: private, no-store');
             header('X-Content-Type-Options: nosniff');

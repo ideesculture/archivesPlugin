@@ -3,12 +3,7 @@
 	//var_dump($template);die();
 	$result_rows = $this->getVar("result_rows");
 	$level = intval($this->getVar("level"));
-    $printLevel = $this->getVar("printLevel");
-    if ($printLevel == "all") $printLevel=$level;
-    $pdfLevel = $this->getVar("pdfLevel");
-    if ($pdfLevel == "all") $pdfLevel=$level;
-    $exportLevel = $this->getVar("exportLevel");
-    if ($exportLevel == "all") $exportLevel=$level;
+	$finding_aid = (bool)$this->getVar("finding_aid");
 
 	if(!function_exists("getTemplateForItem")) {
 	    function getTemplateForItem($item, $template) {
@@ -41,26 +36,16 @@
 
         $row_template = str_replace("^level",$level,$row_template);
 
-        if($printLevel >= $level) {
-            $printButton = "<a href='".__CA_URL_ROOT__."/index.php/archives/archives/Export/id/".$object_id."' id='printButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
-        } else {
-            $printButton = "";
+        // Finding aid of the record and of what hangs from it, at any level: Word and PDF, produced from the template
+        $wordButton = $pdfButton = "";
+        if ($finding_aid) {
+            $vs_name = htmlspecialchars((string)$t_item2->get("ca_objects.idno"), ENT_QUOTES, 'UTF-8');
+            $wordButton = "<a href='".htmlspecialchars((string)ArchivesFindingAid::url($this->request, (int)$object_id, 'docx'), ENT_QUOTES, 'UTF-8')."' class='archivesFindingAid' id='wordButton".$object_id."' title='".htmlspecialchars(IdC::_t('Finding aid in Word'), ENT_QUOTES, 'UTF-8')."' aria-label='".htmlspecialchars(IdC::_t('Finding aid in Word'), ENT_QUOTES, 'UTF-8')." ".$vs_name."'><i class=\"far fa-file-word\" aria-hidden=\"true\"></i></a>";
+            $pdfButton = "<a href='".htmlspecialchars((string)ArchivesFindingAid::url($this->request, (int)$object_id, 'pdf'), ENT_QUOTES, 'UTF-8')."' class='archivesFindingAid' id='pdfButton".$object_id."' target='_blank' title='".htmlspecialchars(IdC::_t('Finding aid in PDF'), ENT_QUOTES, 'UTF-8')."' aria-label='".htmlspecialchars(IdC::_t('Finding aid in PDF'), ENT_QUOTES, 'UTF-8')." ".$vs_name."'><i class=\"far fa-file-pdf\" aria-hidden=\"true\"></i></a>";
         }
-        $row_template = str_replace("^printButton",$printButton,$row_template);
-
-        if($pdfLevel >= $level) {
-            $pdfButton = "<span onClick=\"generateArchivesPdf('".$object_id."');\" id='pdfButton".$object_id."'><a style='color:black;'><i class=\"far fa-file-pdf\" aria-hidden=\"true\"></i></a></span>";
-        } else {
-            $pdfButton = "";
-        }
-        $row_template = str_replace("^pdfButton",$pdfButton,$row_template);
-
-        if($exportLevel >= $level) {
-            $exportButton = "<a href='".__CA_URL_ROOT__."/index.php/archives/archives/Export/id/".$object_id."' id='exportButton".$object_id."'><i class=\"fas fa-print\" aria-hidden=\"true\"></i></a>";
-        } else {
-            $exportButton = "";
-        }
-        $row_template = str_replace("^exportButton",$exportButton,$row_template);
+        // a template written for the former print function: its print icon becomes the Word icon
+        if (stripos($row_template, "^wordButton") === false) { $row_template = str_replace("^printButton", "^wordButton", $row_template); }
+        $row_template = str_replace(array("^wordButton", "^pdfButton", "^printButton", "^exportButton"), array($wordButton, $pdfButton, "", ""), $row_template);
 
         $result = $t_item2->getWithTemplate($row_template);
 		print $result."\n";
