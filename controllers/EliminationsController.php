@@ -31,6 +31,8 @@ class EliminationsController extends ActionController {
 	# -------------------------------------------------------
 	public function Index() {
 		if (!$this->allowed()) { return; }
+		// a record taken off its slip, or whose slip was deleted, comes back among the due dates
+		$this->engine->releaseOrphans();
 		// the lists are read from the values stored on the records; only the records shown are loaded
 		$groups = ['due' => [], 'proposed' => [], 'done' => [], 'later' => []]; $totals = ['undated' => $this->engine->listed('undated', 0)['total']];
 		foreach(array_keys($groups) as $group) {

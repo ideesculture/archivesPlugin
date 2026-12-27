@@ -168,8 +168,9 @@ class ArchivesCommunicabilite {
 	/**
 	 * Records by stored state, for the lists: ['total' => n, 'ids' => first ids]. $group is to_publish
 	 * (communicable and not published), undetermined or closed (soonest date first).
+	 * $filter narrows the list: 'q' (start of a reference, or words of a title), 'level' (type code), 'offset'.
 	 */
-	public function listed(string $group, int $limit) : array {
+	public function listed(string $group, int $limit, array $filter=[]) : array {
 		$out = ['total' => 0, 'ids' => []];
 		if (!$this->settings['enabled'] || !sizeof($type_ids = $this->typeIds())) { return $out; }
 		$state = ['to_publish' => $this->settings['open'], 'undetermined' => $this->settings['undetermined'], 'closed' => $this->settings['closed']][$group] ?? '';
@@ -177,10 +178,19 @@ class ArchivesCommunicabilite {
 		$where = "o.deleted = 0 AND o.type_id IN (?) AND s.item_id = ?"; $params = [$type_ids, $item_id];
 		if ($group === 'to_publish') { $where .= " AND o.access <> ?"; $params[] = (int)$this->settings['public_access']; }
 		$joins = self::valueJoin('s', $this->settings['state'], true)." ".self::valueJoin('x', $this->settings['computed']);
+		if (($q = trim((string)($filter['q'] ?? ''))) !== '') {
+			$like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q);
+			$where .= " AND (o.idno LIKE ? OR EXISTS (SELECT 1 FROM ca_object_labels l WHERE l.object_id = o.object_id AND l.is_preferred = 1 AND l.name LIKE ?))";
+			$params[] = $like.'%'; $params[] = '%'.$like.'%';
+		}
+		if ((($level = (string)($filter['level'] ?? '')) !== '') && in_array($level, $this->settings['types'], true)) {
+			$where .= " AND o.type_id = ?"; $params[] = (int)(new ca_lists())->getItemIDFromList('object_types', $level);
+		}
+		$offset = max(0, (int)($filter['offset'] ?? 0));
 		$o_db = new Db();
 		$qr = $o_db->query("SELECT COUNT(*) AS n FROM ca_objects o {$joins} WHERE {$where}", $params);
 		if ($qr->nextRow()) { $out['total'] = (int)$qr->get('n'); }
-		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY ".(($group === 'closed') ? 'x.value_decimal1, ' : '')."o.idno_sort, o.object_id LIMIT ".max(1, $limit), $params);
+		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY ".(($group === 'closed') ? 'x.value_decimal1, ' : '')."o.idno_sort, o.object_id LIMIT ".max(1, $limit)." OFFSET ".$offset, $params);
 		while($qr->nextRow()) { $out['ids'][] = (int)$qr->get('object_id'); }
 		return $out;
 	}
