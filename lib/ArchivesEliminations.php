@@ -102,10 +102,75 @@ class ArchivesEliminations {
 		return $ids;
 	}
 	# -------------------------------------------------------
-	/** Computes every candidate again (a rule may have changed). Returns the number of records updated. */
-	public function refresh() : int {
+	private function typeIds() : array {
+		$t_list = new ca_lists(); $type_ids = [];
+		foreach($this->settings['types'] as $code) { if ($id = (int)$t_list->getItemIDFromList('object_types', $code)) { $type_ids[] = $id; } }
+		return $type_ids;
+	}
+	# -------------------------------------------------------
+	private function ruleRelationId() : int {
+		$t_rel = new ca_relationship_types();
+		return (int)$t_rel->getRelationshipTypeID('ca_objects_x_occurrences', $this->settings['rule_relation']);
+	}
+	# -------------------------------------------------------
+	/** Ids of the records related to a rule that carry no final fate yet: related by a script or an import, never saved in the editor */
+	public function staleIds() : array {
+		if (!$this->settings['enabled'] || !sizeof($type_ids = $this->typeIds()) || !($relation_id = $this->ruleRelationId())) { return []; }
+		$o_db = new Db(); $ids = [];
+		$qr = $o_db->query("SELECT DISTINCT o.object_id FROM ca_objects o INNER JOIN ca_objects_x_occurrences x ON x.object_id = o.object_id AND x.type_id = ? ".ArchivesCommunicabilite::valueJoin('f', $this->settings['fate'])."
+			WHERE o.deleted = 0 AND o.type_id IN (?) AND f.item_id IS NULL", [$relation_id, $type_ids]);
+		while($qr->nextRow()) { $ids[] = (int)$qr->get('object_id'); }
+		return $ids;
+	}
+	# -------------------------------------------------------
+	/** Ids of the records a retention rule applies to */
+	public function recordsOfRule(int $rule_id) : array {
+		if (!($relation_id = $this->ruleRelationId())) { return []; }
+		$o_db = new Db(); $ids = [];
+		$qr = $o_db->query("SELECT x.object_id FROM ca_objects_x_occurrences x INNER JOIN ca_objects o ON o.object_id = x.object_id WHERE x.occurrence_id = ? AND x.type_id = ? AND o.deleted = 0", [$rule_id, $relation_id]);
+		while($qr->nextRow()) { $ids[] = (int)$qr->get('object_id'); }
+		return $ids;
+	}
+	# -------------------------------------------------------
+	public function isRule($t_item) : bool {
+		return $this->settings['enabled'] && ($t_item instanceof ca_occurrences) && $t_item->getPrimaryKey() && ((string)$t_item->getTypeCode() === $this->settings['rule_type']);
+	}
+	# -------------------------------------------------------
+	/**
+	 * Records by stored values, for the lists: ['total' => n, 'ids' => first ids]. $group is due (past the due
+	 * date, on no slip), later, undated (a rule but no due date), proposed or done.
+	 */
+	public function listed(string $group, int $limit) : array {
+		$out = ['total' => 0, 'ids' => []];
+		if (!$this->settings['enabled'] || !sizeof($type_ids = $this->typeIds())) { return $out; }
+		$fates = array_values(array_filter(array_map(fn($idno) => ArchivesCommunicabilite::itemId($this->settings['fate'], $idno), $this->settings['fates_listed'])));
+		if (!sizeof($fates)) { return $out; }
+		$where = "o.deleted = 0 AND o.type_id IN (?) AND f.item_id IN (?)"; $params = [$type_ids, $fates];
+		$today = ArchivesCommunicabilite::todayValue();
+		if (in_array($group, ['proposed', 'done'], true)) {
+			$where .= " AND s.item_id = ?"; $params[] = ArchivesCommunicabilite::itemId($this->settings['state'], $this->settings[$group]);
+		} else {
+			$where .= " AND s.item_id IS NULL AND ".['due' => "d.value_decimal1 <= ?", 'later' => "d.value_decimal1 > ?", 'undated' => "d.value_decimal1 IS NULL"][$group];
+			if ($group !== 'undated') { $params[] = $today; }
+		}
+		$joins = ArchivesCommunicabilite::valueJoin('f', $this->settings['fate'], true)." ".ArchivesCommunicabilite::valueJoin('s', $this->settings['state'])." ".ArchivesCommunicabilite::valueJoin('d', $this->settings['due']);
+		$o_db = new Db();
+		$qr = $o_db->query("SELECT COUNT(*) AS n FROM ca_objects o {$joins} WHERE {$where}", $params);
+		if ($qr->nextRow()) { $out['total'] = (int)$qr->get('n'); }
+		if ($limit > 0) {
+			$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY d.value_decimal1, o.idno_sort, o.object_id LIMIT ".$limit, $params);
+			while($qr->nextRow()) { $out['ids'][] = (int)$qr->get('object_id'); }
+		}
+		return $out;
+	}
+	# -------------------------------------------------------
+	/**
+	 * Brings the stored due dates and fates up to date. The periodic task only looks at the records related to
+	 * a rule that were never computed; $everything is for maintenance. Returns the number of records updated.
+	 */
+	public function refresh(bool $everything=false) : int {
 		$changed = 0;
-		foreach($this->candidateIds() as $id) { $t_object = new ca_objects($id); if ($this->apply($t_object)) { $changed++; } }
+		foreach(($everything ? $this->candidateIds() : $this->staleIds()) as $id) { $t_object = new ca_objects($id); if ($this->apply($t_object)) { $changed++; } }
 		return $changed;
 	}
 	# -------------------------------------------------------

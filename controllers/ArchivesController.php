@@ -329,9 +329,22 @@
             $item = $this->getReadableItem($id);
             $o_ead = new ArchivesEad(__CA_APP_DIR__.'/plugins/archives');
             if (!$item || !$o_ead->enabled() || !isset(ArchivesEad::FORMATS[$format])) { $this->notFound(); }
-            $error = null;
-            $xml = $o_ead->export($format, $id, $error);
-            if ($xml === null) {
+            // The document is written to a file of the private work folder piece by piece, then sent: memory stays
+            // flat whatever the size of the tree, and nothing is sent when the export fails. Records the user may not
+            // read are left out, with what hangs from them.
+            set_time_limit(0);
+            $work_dir = $this->getWorkDir();
+            $file = $work_dir ? $work_dir.'/ead_'.$id.'_'.$format.'_'.bin2hex(random_bytes(6)).'.xml' : null;
+            $handle = $file ? @fopen($file, 'w') : null;
+            $error = $handle ? null : 'work folder not writable';
+            $o_request = $this->request;
+            $count = $handle ? $o_ead->stream($format, $id, function($piece) use ($handle) { fwrite($handle, $piece); }, function($vn_id) use ($o_request) {
+                $t_child = new ca_objects($vn_id);
+                return $t_child->getPrimaryKey() && $t_child->isReadable($o_request);
+            }, $error) : null;
+            if ($handle) { fclose($handle); }
+            if ($count === null) {
+                if ($file) { @unlink($file); }
                 archivesPlugin::loadTranslations(__CA_APP_DIR__.'/plugins/archives');
                 $message = ($error === 'agency_missing') ? IdC::_t('EAD3 needs the agency that maintains the description: fill ead_agency_code or ead_repository_name in the settings of the plugin.') : IdC::_t('The EAD export failed: %1', (string)$error);
                 $this->notification->addNotification($message, __NOTIFICATION_TYPE_ERROR__);
@@ -341,10 +354,11 @@
             $name = preg_replace('![^A-Za-z0-9_.-]+!', '_', (string)$item->get('ca_objects.idno')) ?: ('archives_'.$id);
             header('Content-Type: application/xml; charset=utf-8');
             header('Content-Disposition: attachment; filename="'.$name.'_'.$format.'.xml"');
-            header('Content-Length: '.strlen($xml));
+            header('Content-Length: '.filesize($file));
             header('Cache-Control: private, no-store');
             header('X-Content-Type-Options: nosniff');
-            print $xml;
+            readfile($file);
+            @unlink($file);
             exit();
         }
 
