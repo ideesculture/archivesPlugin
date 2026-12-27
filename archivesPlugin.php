@@ -26,6 +26,12 @@
 			$this->description = _t('Archives plugin');
 			parent::__construct();
 			$this->opo_config = Configuration::load($ps_plugin_path.'/conf/archives.conf');
+			self::loadTranslations($ps_plugin_path);
+		}
+		# -------------------------------------------------------
+		public static function loadTranslations($ps_plugin_path) {
+			if (!class_exists('IdC', false)) { require_once($ps_plugin_path.'/lib/IdC.php'); }
+			if (!IdC::registered('archives')) { IdC::registerFile('archives', $ps_plugin_path.'/conf/archives_translations.conf'); }
 		}
 		# -------------------------------------------------------
 		/**
@@ -92,10 +98,49 @@
                     ),
                     'requires' => array('action:can_use_archives_plugin' => 'AND')
                 );
+                // list of the records that became communicable, in the shared "Outils" menu
+                require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
+                $o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
+                if ($o_comm->enabled()) {
+                    if (!isset($pa_menu_bar['idc_tools'])) { $pa_menu_bar['idc_tools'] = array('displayName' => IdC::_t('Tools'), 'navigation' => array()); }
+                    if (!is_array($pa_menu_bar['idc_tools']['navigation'] ?? null)) { $pa_menu_bar['idc_tools']['navigation'] = array(); }
+                    $pa_menu_bar['idc_tools']['navigation']['archives_communicabilite'] = array(
+                        'displayName' => IdC::_t('Communicability of archives'),
+                        'default' => array('module' => 'archives', 'controller' => 'Communicabilite', 'action' => 'Index')
+                    );
+                }
             }
 
             return $pa_menu_bar;
         }
+		# -------------------------------------------------------
+		/** State and date of communicability are computed again each time a record is saved in the editor */
+		public function hookSaveItem(array $pa_params = array()) {
+			try {
+				if (self::setting('enabled', $this->ops_plugin_path) && (($pa_params['instance'] ?? null) instanceof ca_objects)) {
+					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
+					$o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
+					$o_comm->apply($pa_params['instance']);
+				}
+			} catch (Throwable $e) {
+				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookSaveItem');
+			}
+			return $pa_params;
+		}
+		# -------------------------------------------------------
+		/** A date reached changes a state without anybody saving the record: every record with a delay is computed again */
+		public function hookPeriodicTask(&$pa_params) {
+			try {
+				if (self::setting('enabled', $this->ops_plugin_path)) {
+					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
+					$o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
+					if ($o_comm->enabled()) { $o_comm->refresh(); }
+				}
+			} catch (Throwable $e) {
+				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookPeriodicTask');
+			}
+			return $pa_params;
+		}
 		# -------------------------------------------------------
 		/**
 		 * Declare the plugin user actions to the role editor
