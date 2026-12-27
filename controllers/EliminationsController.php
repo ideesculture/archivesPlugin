@@ -76,4 +76,9 @@ class EliminationsController extends ActionController {
 		$this->response->setRedirect(caEditorUrl($this->request, 'ca_occurrences', (int)$t_slip->getPrimaryKey()));
 	}
 	# -------------------------------------------------------
+	/** Left column of the screen: the picture of the plugin */
+	public function Info($pa_parameters) {
+		return $this->render('widget_info_html.php', true);
+	}
+	# -------------------------------------------------------
 }
