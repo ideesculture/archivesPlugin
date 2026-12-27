@@ -191,6 +191,20 @@
 			return $pa_params;
 		}
 		# -------------------------------------------------------
+		/** A disposal slip that is deleted gives its records back to the list of due dates */
+		public function hookDeleteItem(array $pa_params = array()) {
+			try {
+				if (self::setting('enabled', $this->ops_plugin_path) && (($pa_params['instance'] ?? null) instanceof ca_occurrences)) {
+					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
+					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+					(new ArchivesEliminations($this->ops_plugin_path))->releaseOrphans();
+				}
+			} catch (Throwable $e) {
+				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookDeleteItem');
+			}
+			return $pa_params;
+		}
+		# -------------------------------------------------------
 		/** A date reached changes a state without anybody saving the record: every record with a delay is computed again */
 		public function hookPeriodicTask(&$pa_params) {
 			try {

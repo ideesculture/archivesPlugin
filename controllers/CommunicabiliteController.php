@@ -31,9 +31,12 @@ class CommunicabiliteController extends ActionController {
 		$open = $this->engine->setting('open'); $undetermined = $this->engine->setting('undetermined'); $public = (int)$this->engine->setting('public_access');
 		// the lists are read from the state stored on the records (kept up to date at each save and by the
 		// periodic task); only the records shown are loaded
-		$groups = ['to_publish' => [], 'undetermined' => [], 'closed' => []]; $totals = [];
+		$groups = ['to_publish' => [], 'undetermined' => [], 'closed' => []]; $totals = []; $pages = [];
+		// the lists may be narrowed (reference or title, level) and are read page by page
+		$filter = ['q' => trim((string)$this->request->getParameter('q', pString)), 'level' => (string)$this->request->getParameter('level', pString)];
 		foreach(array_keys($groups) as $group) {
-			$listed = $this->engine->listed($group, self::ROWS);
+			$pages[$group] = max(1, (int)$this->request->getParameter('p_'.$group, pInteger));
+			$listed = $this->engine->listed($group, self::ROWS, $filter + ['offset' => ($pages[$group] - 1) * self::ROWS]);
 			$totals[$group] = $listed['total'];
 			foreach($listed['ids'] as $id) {
 				$t_object = new ca_objects($id);
@@ -51,6 +54,11 @@ class CommunicabiliteController extends ActionController {
 		$this->view->setVar('groups', $groups);
 		$this->view->setVar('totals', $totals);
 		$this->view->setVar('rows', self::ROWS);
+		$this->view->setVar('pages', $pages);
+		$this->view->setVar('filter', $filter);
+		$levels = [];
+		foreach((array)$this->engine->setting('types') as $code) { if ($item = (new ca_lists())->getItemFromList('object_types', $code)) { $levels[$code] = (string)caGetListItemByIDForDisplay((int)$item['item_id']); } }
+		$this->view->setVar('levels', $levels);
 		$this->view->setVar('auto_publish', (bool)$this->engine->setting('auto_publish'));
 		return $this->render('communicabilite_html.php');
 	}

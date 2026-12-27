@@ -208,6 +208,31 @@ class ArchivesEliminations {
 		return [(int)$t_slip->getPrimaryKey(), sizeof($taken), $t_slip->numErrors() ? join('; ', $t_slip->getErrors()) : ''];
 	}
 	# -------------------------------------------------------
+	/**
+	 * Records marked as proposed that are on no slip any more (their slip was deleted, or they were taken off
+	 * it) go back to the list of due dates. Returns the number of records released.
+	 */
+	public function releaseOrphans() : int {
+		if (!$this->settings['enabled'] || !($proposed = ArchivesCommunicabilite::itemId($this->settings['state'], $this->settings['proposed']))) { return 0; }
+		$t_list = new ca_lists();
+		if (!($slip_type = (int)$t_list->getItemIDFromList('occurrence_types', $this->settings['slip_type']))) { return 0; }
+		$t_rel = new ca_relationship_types();
+		if (!($relation = (int)$t_rel->getRelationshipTypeID('ca_objects_x_occurrences', $this->settings['slip_relation']))) { return 0; }
+		$o_db = new Db();
+		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o ".ArchivesCommunicabilite::valueJoin('s', $this->settings['state'], true)."
+			WHERE o.deleted = 0 AND s.item_id = ? AND NOT EXISTS (
+				SELECT 1 FROM ca_objects_x_occurrences x INNER JOIN ca_occurrences c ON c.occurrence_id = x.occurrence_id
+				WHERE x.object_id = o.object_id AND x.type_id = ? AND c.deleted = 0 AND c.type_id = ?)", [$proposed, $relation, $slip_type]);
+		$released = 0;
+		while($qr->nextRow()) {
+			$t_object = new ca_objects((int)$qr->get('object_id'));
+			if (!$t_object->getPrimaryKey()) { continue; }
+			$t_object->removeAttributes($this->settings['state']); $t_object->update();
+			if (!$t_object->numErrors()) { $released++; }
+		}
+		return $released;
+	}
+	# -------------------------------------------------------
 	/** Ids of the records of a slip */
 	public function recordsOfSlip($t_slip) : array {
 		$ids = $t_slip->getRelatedItems('ca_objects', ['restrictToRelationshipTypes' => [$this->settings['slip_relation']], 'returnAs' => 'ids']);
