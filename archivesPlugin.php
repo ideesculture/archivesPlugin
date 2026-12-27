@@ -224,5 +224,25 @@
 			);
 			return $pa_role_list;
 		}
+	/** Left column of the screens of the plugin (action Info of their controller) */
+	public function hookRenderWidgets($pa_widgets_config) {
+		$pa_widgets_config['archivesInfoarchives'] = [
+			'domain' => ['module' => 'archives', 'controller' => 'archives'],
+			'handler' => ['module' => 'archives', 'controller' => 'archives', 'action' => 'Info', 'isplugin' => true],
+			'requires' => [], 'parameters' => []
+		];
+		$pa_widgets_config['archivesInfoCommunicabilite'] = [
+			'domain' => ['module' => 'archives', 'controller' => 'Communicabilite'],
+			'handler' => ['module' => 'archives', 'controller' => 'Communicabilite', 'action' => 'Info', 'isplugin' => true],
+			'requires' => [], 'parameters' => []
+		];
+		$pa_widgets_config['archivesInfoEliminations'] = [
+			'domain' => ['module' => 'archives', 'controller' => 'Eliminations'],
+			'handler' => ['module' => 'archives', 'controller' => 'Eliminations', 'action' => 'Info', 'isplugin' => true],
+			'requires' => [], 'parameters' => []
+		];
+		return $pa_widgets_config;
 	}
+	# -------------------------------------------------------
+}
 ?>
