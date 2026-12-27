@@ -1,0 +1,5 @@
+[
+ {"list": "occurrence_types", "idno": "fam_archives", "label": "Archives", "plural": "Archives", "enabled": 0},
+ {"list": "occurrence_types", "idno": "regle_conservation", "parent": "fam_archives", "label": "Règle de conservation", "plural": "Règles de conservation", "enabled": 1},
+ {"list": "occurrence_types", "idno": "bordereau_elimination", "parent": "fam_archives", "label": "Bordereau d'élimination", "plural": "Bordereaux d'élimination", "enabled": 1}
+]

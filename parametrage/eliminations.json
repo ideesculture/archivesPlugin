@@ -1,0 +1,40 @@
+{
+ "lists": [
+  {"code": "arch_sorts_finals", "label": "Archives : sort final", "default": false, "values": {"conservation": "Conservation définitive", "tri": "Tri", "elimination": "Élimination"}},
+  {"code": "arch_etats_elimination", "label": "Archives : état d'élimination", "default": false, "values": {"propose": "Proposé à l'élimination", "elimine": "Éliminé"}}
+ ],
+ "elements": [
+  {"code": "arch_regle_duree", "label": "Durée d'utilité administrative (années)", "datatype": "integer", "table": "ca_occurrences", "types": ["regle_conservation"]},
+  {"code": "arch_regle_sort", "label": "Sort final", "datatype": "list", "list": "arch_sorts_finals", "table": "ca_occurrences", "types": ["regle_conservation"], "settings": {"nullOptionText": "Non défini"}},
+  {"code": "arch_regle_reference", "label": "Référence réglementaire", "datatype": "text", "table": "ca_occurrences", "types": ["regle_conservation"], "width": 90, "height": 2},
+  {"code": "arch_bord_date", "label": "Date du bordereau", "datatype": "date", "table": "ca_occurrences", "types": ["bordereau_elimination"]},
+  {"code": "arch_bord_visa", "label": "Visa (autorité, date, référence)", "datatype": "text", "table": "ca_occurrences", "types": ["bordereau_elimination"], "width": 90, "height": 2},
+  {"code": "arch_bord_date_elim", "label": "Date de l'élimination", "datatype": "date", "table": "ca_occurrences", "types": ["bordereau_elimination"]},
+  {"code": "arch_elim_echeance", "label": "Échéance de la durée d'utilité administrative (calculée)", "datatype": "date", "table": "ca_objects", "types": ["series", "subseries", "file", "item"]},
+  {"code": "arch_elim_sort", "label": "Sort final (d'après la règle)", "datatype": "list", "list": "arch_sorts_finals", "table": "ca_objects", "types": ["series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}},
+  {"code": "arch_elim_etat", "label": "Élimination", "datatype": "list", "list": "arch_etats_elimination", "table": "ca_objects", "types": ["series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}}
+ ],
+ "relationship_types": [
+  {"table": "ca_objects_x_occurrences", "code": "regle_conservation", "label": "a pour règle de conservation", "label_reverse": "s'applique à"},
+  {"table": "ca_objects_x_occurrences", "code": "a_eliminer", "label": "figure au bordereau", "label_reverse": "porte sur"}
+ ],
+ "uis": [
+  {"code": "arch_regle_ui", "label": "Règles de conservation", "table": "ca_occurrences", "types": ["regle_conservation"], "screens": [
+    {"idno": "regle", "label": "Règle de conservation", "types": [], "bundles": [
+      {"name": "idno", "label": "Référence de la règle"}, {"name": "preferred_labels", "label": "Type de document"},
+      "arch_regle_duree", "arch_regle_sort", "arch_regle_reference",
+      {"name": "ca_objects", "label": "Unités auxquelles la règle s'applique", "settings": {"restrict_to_relationship_types": ["regle_conservation"]}}]}
+  ]},
+  {"code": "arch_bordereau_ui", "label": "Bordereaux d'élimination", "table": "ca_occurrences", "types": ["bordereau_elimination"], "screens": [
+    {"idno": "bordereau", "label": "Bordereau d'élimination", "types": [], "bundles": [
+      {"name": "idno", "label": "Numéro du bordereau"}, {"name": "preferred_labels", "label": "Intitulé"}, "arch_bord_date",
+      {"name": "ca_objects", "label": "Unités proposées à l'élimination", "settings": {"restrict_to_relationship_types": ["a_eliminer"]}},
+      "arch_bord_visa", "arch_bord_date_elim"]}
+  ]},
+  {"code": "ead_object_avance_ui", "existing": 1, "label": "Archives – avancé", "table": "ca_objects", "types": [], "screens": [
+    {"idno": "eliminations", "label": "Durée et sort final", "types": ["series", "subseries", "file", "item"], "bundles": [
+      {"name": "ca_occurrences", "label": "Type de document (règle de conservation)", "settings": {"restrict_to_relationship_types": ["regle_conservation"], "restrict_to_types": ["regle_conservation"]}},
+      {"name": "arch_elim_echeance", "settings": {"readonly": 1}}, {"name": "arch_elim_sort", "settings": {"readonly": 1}}, {"name": "arch_elim_etat", "settings": {"readonly": 1}}]}
+  ]}
+ ]
+}

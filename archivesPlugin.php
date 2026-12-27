@@ -109,6 +109,16 @@
                         'default' => array('module' => 'archives', 'controller' => 'Communicabilite', 'action' => 'Index')
                     );
                 }
+                require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+                $o_elim = new ArchivesEliminations($this->ops_plugin_path);
+                if ($o_elim->enabled()) {
+                    if (!isset($pa_menu_bar['idc_tools'])) { $pa_menu_bar['idc_tools'] = array('displayName' => IdC::_t('Tools'), 'navigation' => array()); }
+                    if (!is_array($pa_menu_bar['idc_tools']['navigation'] ?? null)) { $pa_menu_bar['idc_tools']['navigation'] = array(); }
+                    $pa_menu_bar['idc_tools']['navigation']['archives_eliminations'] = array(
+                        'displayName' => IdC::_t('Retention periods and disposal'),
+                        'default' => array('module' => 'archives', 'controller' => 'Eliminations', 'action' => 'Index')
+                    );
+                }
             }
 
             return $pa_menu_bar;
@@ -118,8 +128,25 @@
 		public function hookAppendToEditorInspector(array $pa_params = array()) {
 			$t_item = $pa_params['t_item'] ?? null;
 			try {
-				if (!self::setting('enabled', $this->ops_plugin_path) || !($t_item instanceof ca_objects) || !($vn_id = (int)$t_item->getPrimaryKey())) { return $pa_params; }
+				if (!self::setting('enabled', $this->ops_plugin_path) || !($t_item instanceof BaseModel) || !($vn_id = (int)$t_item->getPrimaryKey())) { return $pa_params; }
 				if (!($o_req = $this->getRequest()) || !$o_req->isLoggedIn() || !$o_req->user->canDoAction('can_use_archives_plugin')) { return $pa_params; }
+				if ($t_item instanceof ca_occurrences) {
+					// disposal slip: once signed, its records can be marked as disposed of
+					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+					$o_elim = new ArchivesEliminations($this->ops_plugin_path);
+					if ($o_elim->isSlip($t_item) && $t_item->isSaveable($o_req)) {
+						$vs_buf = "<div style='margin:8px 10px;font-size:12px;'>";
+						if ($o_elim->signed($t_item)) {
+							$vs_buf .= caFormTag($o_req, 'MarkDisposed', 'acMarkDisposed', 'archives/Eliminations', 'post', 'multipart/form-data', '_top', array('noCSRFToken' => false, 'disableUnsavedChangesWarning' => true))
+								."<input type='hidden' name='id' value='".$vn_id."'><button type='submit' style='padding:5px 10px;border:0;border-radius:4px;background:#1f6f8b;color:#fff;cursor:pointer;'>".htmlspecialchars(IdC::_t('Mark the records as disposed of'))."</button></form>";
+						} else {
+							$vs_buf .= htmlspecialchars(IdC::_t('Fill the signature of the slip to mark its records as disposed of.'));
+						}
+						$pa_params['caEditorInspectorAppend'] = (string)($pa_params['caEditorInspectorAppend'] ?? '').$vs_buf."</div>";
+					}
+					return $pa_params;
+				}
+				if (!($t_item instanceof ca_objects)) { return $pa_params; }
 				$va_types = self::setting('comm_types', $this->ops_plugin_path);
 				if (!self::setting('ead_enabled', $this->ops_plugin_path) || !is_array($va_types) || !in_array((string)$t_item->getTypeCode(), $va_types, true)) { return $pa_params; }
 				$vs_buf = "<div style='margin:8px 10px;font-size:12px;'><strong>".htmlspecialchars(IdC::_t('Finding aid in EAD'))."</strong><br>";
@@ -140,6 +167,9 @@
 					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
 					$o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
 					$o_comm->apply($pa_params['instance']);
+					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+					$o_elim = new ArchivesEliminations($this->ops_plugin_path);
+					if ($o_elim->enabled()) { $o_elim->apply($pa_params['instance']); }
 				}
 			} catch (Throwable $e) {
 				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookSaveItem');
@@ -154,6 +184,9 @@
 					require_once($this->ops_plugin_path.'/lib/ArchivesCommunicabilite.php');
 					$o_comm = new ArchivesCommunicabilite($this->ops_plugin_path);
 					if ($o_comm->enabled()) { $o_comm->refresh(); }
+					require_once($this->ops_plugin_path.'/lib/ArchivesEliminations.php');
+					$o_elim = new ArchivesEliminations($this->ops_plugin_path);
+					if ($o_elim->enabled()) { $o_elim->refresh(); }
 				}
 			} catch (Throwable $e) {
 				caLogEvent('ERR', 'archives: '.$e->getMessage(), 'archivesPlugin::hookPeriodicTask');

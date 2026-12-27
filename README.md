@@ -63,3 +63,63 @@ codes. A numeric item id is still accepted for existing configurations.
 
 `locale` takes a locale code (ex. `fr_FR`) : only the labels in this language are listed. A numeric
 locale id is still accepted for existing configurations.
+
+## Communicability
+
+Each archive record can carry a **delay** chosen in a list. The plugin computes and stores on the record:
+
+- the **date** at which it may be communicated: latest end date of the record, plus the delay, plus one day
+  (end 31/12/1950 and 75 years give 01/01/2026);
+- its **state**: not communicable, communicable, or *to be determined* when the record has a delay but no end date.
+
+A **corrected date**, filled with its reason, replaces the computed one. State and date are computed again each
+time a record is saved, and by the periodic task (a date reached changes a state without anybody saving).
+
+**Tools > Communicability of archives** lists the records that became communicable and are not published
+(with a *Publish* button, except for the records that carry a restriction), the records to be determined, and
+the records not communicable yet.
+
+`comm_auto_publish = 1` lets the periodic task publish the records that become communicable. It never touches
+a record to be determined or a record carrying a restriction. It is off by default: the archivist decides.
+
+The years of each value of the delay list are given by `comm_delays`; the delivered values follow the French
+*Code du patrimoine* (immediate, 25, 50, 75, 100, 120 years). Each instance writes its own list.
+
+## Finding aids
+
+| Format | How |
+|---|---|
+| PDF | the print templates of this plugin (`printTemplate`) |
+| Word | the `documentTemplates` plugin, with the template `modeles/instrument_de_recherche.docx`: a table row repeated over the descendants of the record, `{{repeat ca_objects descendants=1}}` |
+| EAD 2002, EAD3 1.1 | the **native data exporter** of CollectiveAccess |
+
+For EAD, the plugin writes the mapping of each format from its settings (`ead_fields`: EAD element = field),
+loads it as an exporter (`idc_archives_ead2002`, `idc_archives_ead3`) and loads it again when the settings
+change. The left column of an archive record offers both formats; the file holds the record and everything
+that hangs from it (`c01`, `c02`... down to `ead_depth`).
+
+- `ead_country_code`, `ead_agency_code`, `ead_repository_name` identify the institution. EAD3 requires the
+  agency (code or name): without it the EAD3 export is refused with a message.
+- Dates are written with their normalised form (`normal="1912-03-05/1913-06-12"`), the date of
+  communicability as `<accessrestrict type="communicabilite">`.
+- A field missing from the data model is left out of the mapping.
+- The export holds every record under the one exported: it is not filtered record by record.
+
+Both exports were validated against the official schemas (`ead.xsd` release 20210412, `ead3.xsd` release 1.1.1).
+
+## Retention periods and disposal (optional)
+
+Off by default (`elim_enabled = 0`). When on:
+
+- a **retention rule** (record of `ca_occurrences`) holds a type of document, a number of years and a final fate;
+- a record names its type of document by a relationship to a rule; its **due date** (end of its dates plus
+  the years of the rule) and its **final fate** are computed and stored on the record;
+- **Tools > Retention periods and disposal** lists the records past their due date. The records ticked go on a
+  **disposal slip** (record of `ca_occurrences`), printed with the template `modeles/bordereau_elimination.docx`;
+- once the signature of the slip is filled, a button of the slip marks its records as **disposed of**. Their
+  records are kept, as a proof.
+
+## Data model
+
+The lists, fields, relationship types and editor blocks these functions read are described in `parametrage/`
+(`communicabilite.json`, `eliminations_types.json`, `eliminations.json`). Every code can be changed in the settings.
