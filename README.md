@@ -7,52 +7,32 @@ Plugin for CollectiveAccess providence allowing tree view both in ajax &amp; sep
 
 ### Pre-requisites
 
-PDF export uses **wkhtmltopdf** (HTML to PDF) and **pdfunite** (poppler-utils, to prepend
-attached PDFs). phantomjs and pdftk are no longer used. Under Debian :
-
-```bash
-apt install --no-install-recommends wkhtmltopdf poppler-utils
-```
-
-The wkhtmltopdf path is read from providence's `external_applications.conf`
-(`wkhtmltopdf_app`), with `/usr/bin/wkhtmltopdf` as fallback.
-
-No web font is loaded from a third-party host: the print view and the PDF use the system
-sans-serif font, embedded in the PDF with searchable and copyable text.
+Finding aids in Word and in PDF are produced by the `documentTemplates` plugin (providencePlugins), which
+needs LibreOffice for the PDF. Without that plugin the tree, the communicability, the EAD exports and the
+retention module work, and the Word and PDF icons are not shown.
 
 ## Access rights
 
-Every action of the plugin (tree, print view, PDF generation and PDF download) requires a logged in
+Every action of the plugin (tree, lists, EAD exports) requires a logged in
 user whose role holds the action **can_use_archives_plugin** ("Can use archives functions").
 Give this action to the relevant roles **before** updating the plugin, otherwise the menu entry
 disappears and the pages answer with an access denied error.
 
-Records the user is not allowed to read are left out of the tree and cannot be printed or exported.
-
-## Generated PDF
-
-The PDF is written in a private folder of the system temporary directory, outside of the web root,
-and sent by the `Download` action after the same checks as above. Nothing is served from
-`archives/temp/` anymore:
-
-- the `.htaccess` file of this folder denies any direct access (Apache, when `AllowOverride` allows it) ;
-- PDF and HTML files left there by former versions (`<id>.pdf`, `archives_export_pdf_<id>.*`) are deleted
-  the next time a PDF is generated ;
-- attachments to prepend to an export are still read from `archives/temp/<id>/<n>_<name>.pdf`.
+Records the user is not allowed to read are left out of the tree and of the exports. The Word and PDF icons
+also ask for the action **can_use_document_templates** of the `documentTemplates` plugin.
 
 ## Configuration
 
 The plugin is **disabled by default**. To enable it, create `conf/local/archives.conf` (not versioned)
 with `enabled = 1` and the keys that differ from `conf/archives.conf`. A key written in the local file
-replaces the delivered one; `displayTemplate` and `printTemplate` are replaced as a whole.
+replaces the delivered one; `displayTemplate` is replaced as a whole.
 
 **Updating an existing installation**: before the update, copy the current settings to
 `conf/local/archives.conf` with `enabled = 1`, otherwise the plugin disappears from the menu. An
 installation that is not on the "Musées de France" profile v4 must also keep its own
-`displayTemplate` and `printTemplate` there (the delivered templates call `unitdate`, `adminbiohist`,
-`scopecontent` and `mdf_extent`).
+`displayTemplate` there (the delivered template calls `unitdate`).
 
-The keys of `displayTemplate` and `printTemplate` are type codes (idno of the `object_types` list).
+The keys of `displayTemplate` are type codes (idno of the `object_types` list).
 
 A record is listed once, whatever the language of its labels: the label in the configured `locale`
 is preferred, another preferred label is used when there is none.
@@ -93,9 +73,21 @@ The years of each value of the delay list are given by `comm_delays`; the delive
 
 | Format | How |
 |---|---|
-| PDF | the print templates of this plugin (`printTemplate`) |
-| Word | the `documentTemplates` plugin, with the template `modeles/instrument_de_recherche.docx`: a hierarchical list on A4 with the name of the system in the header, the date and "page X of Y" in the footer and the logo of the reports, each record pushed to the right by its level: `{{repeat ca_objects descendants=1 indent=0.7cm compact=1}}` |
+| Word, PDF | the `documentTemplates` plugin, with the template `modeles/instrument_de_recherche.docx` |
 | EAD 2002, EAD3 1.1 | the **native data exporter** of CollectiveAccess |
+
+**Word and PDF.** Each row of the tree carries a Word icon and a PDF icon, at every level: fonds, sub-fonds,
+series, file, item. They produce the finding aid of that record and of everything that hangs from it. The
+same two formats are offered in the left column of the record. The template is a hierarchical list on A4:
+name of the system in the header, date and "page X of Y" in the footer, logo of the reports, each record
+pushed to the right by its level with an angle before it
+(`{{repeat ca_objects descendants=1 indent=0.7cm compact=1}}`). Measured: 3 seconds for 775 records, 108
+seconds for the PDF of 28,828 records (1,545 pages).
+
+The template is stored under the name `finding_aid_template` the first time it is needed, open to the record
+types of `finding_aid_types`. An establishment then changes it in Word as any other template; the plugin never
+overwrites it. The former print view and the PDF made with wkhtmltopdf are gone: in a `displayTemplate` kept
+from an older version, `^printButton` is read as the Word icon and `^pdfButton` as the PDF icon.
 
 For EAD, the plugin writes the mapping of each format from its settings (`ead_fields`: EAD element = field),
 loads it as an exporter (`idc_archives_ead2002`, `idc_archives_ead3`) and loads it again when the settings

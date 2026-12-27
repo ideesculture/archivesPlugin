@@ -24,15 +24,17 @@
 		margin-bottom:5px;
 		display:inline-block;
 	}
-	a[id^="expandButton"], a[id^="shrinkButton"], a[id^="exportButton"], a[id^="printButton"] {
+	a[id^="expandButton"], a[id^="shrinkButton"] {
 		color:black;
 		cursor:pointer;
 		text-decoration: none;
 	}
-	span[id^="pdfButton"] {
+	a.archivesFindingAid, a.archivesFindingAid:link, a.archivesFindingAid:visited {
 		margin-left: 6px;
-		cursor: pointer;
+		color: #1b6f7a;
+		text-decoration: none;
 	}
+	a.archivesFindingAid:hover, a.archivesFindingAid:focus { color: #14545d; }
 </style>
 <script>
 	jQuery("document").ready(function() {
@@ -61,23 +63,4 @@
 		jQuery("#hierarchyFor"+object_id).html("");
 	}
 	
-	var generateArchivesPdf = function(object_id) {
-		jQuery("#pdfButton"+object_id+" i").removeClass("far fa-file-pdf").addClass("fas fa-spinner fa-pulse fa-fw");
-		url='<?php print __CA_URL_ROOT__; ?>/index.php/archives/archives/Pdf/id/'+object_id;
-		var that=object_id;
-		jQuery.getJSON(url, function(data) {
-			jQuery("#pdfButton"+that+" i").removeClass("fas fa-spinner fa-pulse fa-fw").addClass("far fa-file-pdf");
-			if (!data || !data.URL) {
-				// echec de generation : on garde le bouton actif et on affiche la raison
-				jQuery("#pdfButton"+that+" a").attr("title", (data && data.message) ? data.message : "Erreur de génération du PDF").css("color", "#c0392b");
-				return;
-			}
-			jQuery("#pdfButton"+that).prop('onclick',null).off('click');
-			jQuery("#pdfButton"+that+" a").attr("href", data.URL).attr("target", "_blank").attr("title", data.message);
-			jQuery("#pdfButton"+that+" a").css("color", "#1ab3c8");
-		}).fail(function() {
-			jQuery("#pdfButton"+that+" i").removeClass("fas fa-spinner fa-pulse fa-fw").addClass("far fa-file-pdf");
-			jQuery("#pdfButton"+that+" a").attr("title", "Erreur de génération du PDF").css("color", "#c0392b");
-		})
-	}
 </script>
