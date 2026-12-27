@@ -44,7 +44,8 @@ class EliminationsController extends ActionController {
 				$computed = $this->engine->compute($t_object);
 				$groups[$group][] = ['id' => $id, 'idno' => (string)$t_object->get('ca_objects.idno'), 'title' => (string)$t_object->get('ca_objects.preferred_labels.name'),
 					'rule' => (string)($computed['rule']['name'] ?? ''), 'years' => $computed['rule']['years'] ?? null, 'day' => (int)$computed['day'],
-					'fate' => (string)$t_object->get('ca_objects.'.$this->engine->setting('fate'), ['convertCodesToDisplayText' => true]), 'saveable' => $t_object->isSaveable($this->request)];
+					'fate' => (string)$t_object->get('ca_objects.'.$this->engine->setting('fate'), ['convertCodesToDisplayText' => true]),
+					'confirm' => in_array((string)$computed['fate'], (array)$this->engine->setting('fates_to_confirm'), true), 'saveable' => $t_object->isSaveable($this->request)];
 			}
 		}
 		$this->view->setVar('groups', $groups);
@@ -56,7 +57,7 @@ class EliminationsController extends ActionController {
 	public function CreateSlip() {
 		if (!$this->allowed(true)) { return; }
 		$ids = $this->request->getParameter('ids', pArray);
-		[$slip_id, $count, $error] = $this->engine->createSlip(is_array($ids) ? $ids : [], $this->request);
+		[$slip_id, $count, $error] = $this->engine->createSlip(is_array($ids) ? $ids : [], $this->request, (bool)$this->request->getParameter('confirm_fates', pInteger));
 		if (!$slip_id) {
 			$this->notification->addNotification($error ? IdC::_t('The disposal slip could not be created: %1', $error) : IdC::_t('No record was ticked, or none of them can go on a slip.'), __NOTIFICATION_TYPE_ERROR__);
 			$this->response->setRedirect(caNavUrl($this->request, 'archives', 'Eliminations', 'Index'));

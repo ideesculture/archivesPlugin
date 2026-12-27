@@ -19,7 +19,7 @@ class ArchivesEliminations {
 		$this->settings = [
 			'enabled' => (bool)$get('elim_enabled'), 'types' => $list('elim_types'),
 			'rule_type' => $text('elim_rule_type'), 'rule_relation' => $text('elim_rule_relationship_type'), 'rule_years' => $text('elim_rule_years_element'), 'rule_fate' => $text('elim_rule_fate_element'),
-			'fates_listed' => $list('elim_fates_listed'),
+			'fates_listed' => $list('elim_fates_listed'), 'fates_to_confirm' => $list('elim_fates_to_confirm'),
 			'due' => $text('elim_due_date_element'), 'fate' => $text('elim_fate_element'), 'state' => $text('elim_state_element'),
 			'proposed' => $text('elim_state_proposed'), 'done' => $text('elim_state_done'),
 			'slip_type' => $text('elim_slip_type'), 'slip_relation' => $text('elim_slip_relationship_type'),
@@ -179,17 +179,20 @@ class ArchivesEliminations {
 	 * fate is listed, not proposed nor disposed of yet, and that the user may edit, are taken.
 	 * Returns [slip id or null, number of records taken, error text].
 	 */
-	public function createSlip(array $object_ids, $o_request) : array {
-		$taken = [];
+	public function createSlip(array $object_ids, $o_request, bool $confirmed=false) : array {
+		$taken = []; $to_confirm = 0;
 		foreach(array_unique(array_map('intval', $object_ids)) as $id) {
 			$t_object = new ca_objects($id);
 			if (!$this->concerns($t_object) || !$t_object->isSaveable($o_request)) { continue; }
 			$computed = $this->compute($t_object);
 			if (!$computed['day'] || ($computed['day'] > (int)date('Ymd')) || !in_array($computed['fate'], $this->settings['fates_listed'], true)) { continue; }
 			if ((string)$t_object->get('ca_objects.'.$this->settings['state'], ['convertCodesToIdno' => true]) !== '') { continue; }
+			if (in_array($computed['fate'], $this->settings['fates_to_confirm'], true)) { $to_confirm++; }
 			$taken[] = $id;
 		}
 		if (!sizeof($taken)) { return [null, 0, '']; }
+		// records whose fate is not plain disposal: nothing is created until the archivist has confirmed
+		if ($to_confirm && !$confirmed) { return [null, 0, IdC::_t('%1 of the records ticked are to be sorted, not disposed of: confirm to put them on the slip.', $to_confirm)]; }
 		$t_list = new ca_lists();
 		$t_slip = new ca_occurrences();
 		$t_slip->set(['type_id' => (int)$t_list->getItemIDFromList('occurrence_types', $this->settings['slip_type']), 'access' => 0, 'status' => 0]);
