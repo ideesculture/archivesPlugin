@@ -192,7 +192,7 @@ class ArchivesEliminations {
 		}
 		if (!sizeof($taken)) { return [null, 0, '']; }
 		// records whose fate is not plain disposal: nothing is created until the archivist has confirmed
-		if ($to_confirm && !$confirmed) { return [null, 0, IdC::_t('%1 of the records ticked are to be sorted, not disposed of: confirm to put them on the slip.', $to_confirm)]; }
+		if ($to_confirm && !$confirmed) { return [null, 0, ($to_confirm === 1) ? IdC::_t('One of the records ticked is to be sorted, not disposed of: confirm to put it on the slip.') : IdC::_t('%1 of the records ticked are to be sorted, not disposed of: confirm to put them on the slip.', $to_confirm)]; }
 		$t_list = new ca_lists();
 		$t_slip = new ca_occurrences();
 		$t_slip->set(['type_id' => (int)$t_list->getItemIDFromList('occurrence_types', $this->settings['slip_type']), 'access' => 0, 'status' => 0]);

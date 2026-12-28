@@ -45,7 +45,8 @@ $table = function(string $group, bool $tick) use ($groups, $totals, $limit, $e, 
 			form.addEventListener('submit', function (e) {
 				var n = form.querySelectorAll('input[name="ids[]"][data-confirm]:checked').length;
 				if (!n) { return; }
-				if (window.confirm(<?= json_encode(IdC::_t('%1 of the records ticked are to be sorted, not disposed of. Put them on the disposal slip all the same?', '%1')); ?>.replace('%1', n))) { form.elements['confirm_fates'].value = '1'; }
+				var question = (n === 1) ? <?= json_encode(IdC::_t('One of the records ticked is to be sorted, not disposed of. Put it on the disposal slip all the same?')); ?> : <?= json_encode(IdC::_t('%1 of the records ticked are to be sorted, not disposed of. Put them on the disposal slip all the same?', '%1')); ?>.replace('%1', n);
+				if (window.confirm(question)) { form.elements['confirm_fates'].value = '1'; }
 				else { e.preventDefault(); }
 			});
 		})();
