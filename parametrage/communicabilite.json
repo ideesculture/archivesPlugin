@@ -8,8 +8,8 @@
  "elements": [
   {"code": "arch_comm_delai", "label": "Délai de communicabilité", "datatype": "list", "list": "arch_delais_comm", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}},
   {"code": "arch_comm_etat", "label": "Communicabilité (calculée)", "datatype": "list", "list": "arch_etats_comm", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}},
-  {"code": "arch_comm_date", "label": "Date de communicabilité (calculée)", "datatype": "date", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"]},
-  {"code": "arch_comm_date_corr", "label": "Date de communicabilité corrigée", "datatype": "date", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"]},
+  {"code": "arch_comm_date", "label": "Date de communicabilité (calculée)", "datatype": "date", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "settings": {"dateFormat": "delimited"}},
+  {"code": "arch_comm_date_corr", "label": "Date de communicabilité corrigée", "datatype": "date", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "settings": {"dateFormat": "delimited"}},
   {"code": "arch_comm_motif", "label": "Motif de la correction", "datatype": "text", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "width": 90, "height": 2},
   {"code": "arch_comm_restriction", "label": "Restriction particulière (déposant, convention)", "datatype": "text", "table": "ca_objects", "types": ["fonds", "subfonds", "series", "subseries", "file", "item"], "width": 90, "height": 2}
  ],

@@ -10,7 +10,7 @@
   {"code": "arch_bord_date", "label": "Date du bordereau", "datatype": "date", "table": "ca_occurrences", "types": ["bordereau_elimination"]},
   {"code": "arch_bord_visa", "label": "Visa (autorité, date, référence)", "datatype": "text", "table": "ca_occurrences", "types": ["bordereau_elimination"], "width": 90, "height": 2},
   {"code": "arch_bord_date_elim", "label": "Date de l'élimination", "datatype": "date", "table": "ca_occurrences", "types": ["bordereau_elimination"]},
-  {"code": "arch_elim_echeance", "label": "Échéance de la durée d'utilité administrative (calculée)", "datatype": "date", "table": "ca_objects", "types": ["series", "subseries", "file", "item"]},
+  {"code": "arch_elim_echeance", "label": "Échéance de la durée d'utilité administrative (calculée)", "datatype": "date", "table": "ca_objects", "types": ["series", "subseries", "file", "item"], "settings": {"dateFormat": "delimited"}},
   {"code": "arch_elim_sort", "label": "Sort final (d'après la règle)", "datatype": "list", "list": "arch_sorts_finals", "table": "ca_objects", "types": ["series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}},
   {"code": "arch_elim_etat", "label": "Élimination", "datatype": "list", "list": "arch_etats_elimination", "table": "ca_objects", "types": ["series", "subseries", "file", "item"], "settings": {"nullOptionText": "Non défini"}}
  ],
