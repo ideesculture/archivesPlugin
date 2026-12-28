@@ -59,8 +59,10 @@ time a record is saved, and by the periodic task (a date reached changes a state
 (with a *Publish* button, except for the records that carry a restriction), the records to be determined, and
 the records not communicable yet.
 
-The lists are read from the state stored on the records, and only the first hundred records of each list are
-loaded. The periodic task only looks at the records whose state may have changed without anybody saving them
+The lists are read from the state stored on the records and fetched page by page (ten records by default,
+up to a hundred), without reloading the screen: a click on a column heading sorts the list, and the box under
+each heading keeps the records whose column contains the text typed. The tables use DataTables, shipped in
+`assets/datatables` (no third-party host). The periodic task only looks at the records whose state may have changed without anybody saving them
 (a delay and no state yet, or a date reached): 0.2 s measured on 14,500 records carrying a delay.
 
 `comm_auto_publish = 1` lets the periodic task publish the records that become communicable. It never touches

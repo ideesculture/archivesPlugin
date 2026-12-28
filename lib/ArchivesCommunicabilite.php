@@ -186,12 +186,60 @@ class ArchivesCommunicabilite {
 		if ((($level = (string)($filter['level'] ?? '')) !== '') && in_array($level, $this->settings['types'], true)) {
 			$where .= " AND o.type_id = ?"; $params[] = (int)(new ca_lists())->getItemIDFromList('object_types', $level);
 		}
+		// column filters of the screen: each one keeps the records whose column contains the text typed
+		$like = fn(string $text) => '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $text).'%';
+		$labels = ['level' => $this->levelLabels(), 'delay' => $this->delayLabels()];
+		if (in_array((string)($filter['sort'] ?? ''), ['delay'], true) || (trim((string)($filter['delay_text'] ?? '')) !== '')) { $joins .= " ".self::valueJoin('d', $this->settings['delay']); }
+		if (($text = trim((string)($filter['idno'] ?? ''))) !== '') { $where .= " AND o.idno LIKE ?"; $params[] = $like($text); }
+		if (($text = trim((string)($filter['title'] ?? ''))) !== '') {
+			$where .= " AND EXISTS (SELECT 1 FROM ca_object_labels l WHERE l.object_id = o.object_id AND l.is_preferred = 1 AND l.name LIKE ?)"; $params[] = $like($text);
+		}
+		foreach(['level' => 'o.type_id', 'delay' => 'd.item_id'] as $column => $field) {
+			if (($text = trim((string)($filter[$column.'_text'] ?? ''))) === '') { continue; }
+			$ids = array_keys(array_filter($labels[$column], fn($label) => mb_stripos($label, $text) !== false));
+			$where .= " AND {$field} IN (?)"; $params[] = sizeof($ids) ? $ids : [0];
+		}
+		if (($text = trim((string)($filter['day_text'] ?? ''))) !== '') {
+			// the date is stored as yyyy.mmdd and shown as dd/mm/yyyy
+			$day = "ROUND(x.value_decimal1 * 10000)";
+			$where .= " AND CONCAT(LPAD(MOD({$day}, 100), 2, '0'), '/', LPAD(MOD(FLOOR({$day} / 100), 100), 2, '0'), '/', FLOOR({$day} / 10000)) LIKE ?"; $params[] = $like($text);
+		}
+		// order: the one asked for by the screen, else by date for the records not communicable yet, then by reference
+		$dir = (strtolower((string)($filter['dir'] ?? '')) === 'desc') ? 'DESC' : 'ASC';
+		$by_label = function(string $field, array $map) use ($dir) : string {
+			asort($map, SORT_NATURAL | SORT_FLAG_CASE); $ids = array_map('intval', array_keys($map));
+			return sizeof($ids) ? "FIELD({$field}, ".join(', ', $ids).") {$dir}, " : '';
+		};
+		$order = match((string)($filter['sort'] ?? '')) {
+			'idno' => "o.idno_sort {$dir}, ",
+			'title' => "(SELECT MIN(l.name_sort) FROM ca_object_labels l WHERE l.object_id = o.object_id AND l.is_preferred = 1) {$dir}, ",
+			'level' => $by_label('o.type_id', $labels['level']),
+			'delay' => $by_label('d.item_id', $labels['delay']),
+			'day' => "x.value_decimal1 {$dir}, ",
+			default => (($group === 'closed') ? 'x.value_decimal1, ' : '')
+		};
 		$offset = max(0, (int)($filter['offset'] ?? 0));
 		$o_db = new Db();
 		$qr = $o_db->query("SELECT COUNT(*) AS n FROM ca_objects o {$joins} WHERE {$where}", $params);
 		if ($qr->nextRow()) { $out['total'] = (int)$qr->get('n'); }
-		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY ".(($group === 'closed') ? 'x.value_decimal1, ' : '')."o.idno_sort, o.object_id LIMIT ".max(1, $limit)." OFFSET ".$offset, $params);
+		$qr = $o_db->query("SELECT o.object_id FROM ca_objects o {$joins} WHERE {$where} ORDER BY {$order}o.idno_sort, o.object_id LIMIT ".max(1, $limit)." OFFSET ".$offset, $params);
 		while($qr->nextRow()) { $out['ids'][] = (int)$qr->get('object_id'); }
+		return $out;
+	}
+	# -------------------------------------------------------
+	/** type_id => name shown, for the levels concerned */
+	public function levelLabels() : array {
+		$out = [];
+		foreach($this->typeIds() as $id) { $out[$id] = (string)caGetListItemByIDForDisplay($id); }
+		return $out;
+	}
+	# -------------------------------------------------------
+	/** item_id => name shown, for the delays of the list of the delay field */
+	public function delayLabels() : array {
+		$t_element = ca_metadata_elements::getInstance($this->settings['delay']);
+		if (!$t_element || !($list_id = (int)$t_element->get('list_id'))) { return []; }
+		$out = [];
+		foreach(array_keys((array)(new ca_lists())->getItemsForList($list_id, ['returnHierarchyLevels' => false])) as $id) { $out[(int)$id] = (string)caGetListItemByIDForDisplay((int)$id); }
 		return $out;
 	}
 	# -------------------------------------------------------
